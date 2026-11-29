@@ -91,7 +91,7 @@
     try { localStorage.setItem("cos.tab", name); } catch (e) {}
     window.scrollTo(0, 0);
     if (name === "talk") renderThread();
-    if (name === "more") loadStatus();
+    if (name === "more") loadStatus().then(loadHosting);  // one after the other: they share the database
     if (name === "sched") setTimeout(loadDay, 0);  // after the script has set up the day view
   }
   for (const t of tabs) $("tab-" + t).addEventListener("click", () => show(t));
@@ -868,6 +868,51 @@
     });
     return row;
   }
+
+  // Settings → Advanced: hosting (cos/hosting.py)
+  async function loadHosting() {
+    let h;
+    try { h = await api("/api/hosting"); } catch (e) { $("hostingStatus").textContent = "Couldn't load: " + e.message; return; }
+    state.hosting = h;
+    const mode = $("hostMode");
+    if (!mode.options.length) for (const k of Object.keys(h.modes)) { const o = el("option", null, k[0].toUpperCase() + k.slice(1)); o.value = k; mode.append(o); }
+    mode.value = h.settings.mode; $("hostModeNote").textContent = h.modes[mode.value];
+    $("hostUrl").value = h.appUrl || "";
+    $("bkOn").value = h.settings.backup.enabled ? "1" : "0";
+    $("bkKeep").value = h.settings.backup.keep; $("bkTime").value = h.settings.backup.time;
+    $("bkStatus").textContent = h.lastBackup.at ? `Last: ${new Date(h.lastBackup.at).toLocaleString()} · ${h.backups} kept` : "No backup yet";
+    if (h.upkeepError) $("bkStatus").textContent += " · last night's run failed: " + h.upkeepError;
+    const kf = $("keepFields"); kf.textContent = "";
+    for (const [k, label] of Object.entries(h.retentionKeys)) {
+      const l = el("label", null, label + " (days)"); const i = el("input"); i.type = "number"; i.min = 7; i.id = "keep-" + k;
+      i.placeholder = "keep all"; i.value = h.settings.retention[k] ?? ""; l.append(i); kf.append(l);
+    }
+    const box = $("hostChecks"); box.textContent = "";
+    for (const ch of h.readiness.checks) {
+      const row = conn(ch.label, ch.ok ? "Done" : ch.ok === null ? "Optional" : ch.fix, ch.ok === true ? true : ch.ok === false ? false : null);
+      box.append(row);
+    }
+  }
+  $("hostMode").addEventListener("change", () => { if (state.hosting) $("hostModeNote").textContent = state.hosting.modes[$("hostMode").value]; });
+  $("bkNow").addEventListener("click", async () => {
+    $("bkNow").disabled = true; $("bkStatus").textContent = "Backing up…";
+    try { const r = await send("/api/hosting/backup", "POST", {}); $("bkStatus").textContent = `Saved ${r.file} · ${r.backups} kept`; loadHosting(); }
+    catch (e) { $("bkStatus").textContent = "Didn't back up: " + e.message; }
+    finally { $("bkNow").disabled = false; }
+  });
+  $("hostingForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const h = state.hosting; if (!h) return;
+    const retention = {};
+    for (const k of Object.keys(h.retentionKeys)) { const v = $("keep-" + k).value.trim(); retention[k] = v ? parseInt(v, 10) : null; }
+    const url = $("hostUrl").value.trim().replace(/\/+$/, "");
+    try {
+      await send("/api/settings/hosting", "PUT", { ...h.settings, mode: $("hostMode").value, retention,
+        backup: { ...h.settings.backup, enabled: $("bkOn").value === "1", keep: parseInt($("bkKeep").value, 10) || 14, time: $("bkTime").value || "03:15" } });
+      if (url !== (h.appUrl || "")) await send("/api/settings/appUrl", "PUT", url);
+      $("hostingStatus").textContent = "Saved."; loadHosting();
+    } catch (e) { $("hostingStatus").textContent = "Didn't save: " + e.message; }
+  });
 
   async function loadStatus() {
     let st;

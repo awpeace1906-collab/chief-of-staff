@@ -112,6 +112,7 @@ h2 small { font: 500 0.75rem var(--font-mono); letter-spacing: 0; text-transform
 .btn:disabled { opacity: 0.5; cursor: default; }
 .changebox { display: grid; gap: 8px; }
 details.older summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
+#hostingBox summary { cursor: pointer; } #hostingBox summary h2 { display: inline; } #hostingBox[open] summary { margin-bottom: 10px; }
 details.older[open] summary { margin-bottom: 8px; }
 
 /* brief */
@@ -394,6 +395,39 @@ a.btn.small { text-decoration: none; }
       <p class="note">Carry out approvals, answer messages and read new mail right away.</p>
       <div class="row"><button class="btn" type="button" id="checkNow">Run the check</button> <span class="status" id="checkStatus"></span></div>
     </div>
+    <details class="card add" id="hostingBox">
+      <summary><h2>Advanced: hosting</h2></summary>
+      <form id="hostingForm" autocomplete="off" class="group">
+        <div class="fields">
+          <label for="hostMode">Where the app runs
+            <select id="hostMode"></select>
+          </label>
+          <label for="hostUrl">Server address
+            <input id="hostUrl" type="url" placeholder="https://your-app.example.com">
+          </label>
+        </div>
+        <p class="note" id="hostModeNote"></p>
+        <h2>Backups</h2>
+        <div class="fields">
+          <label for="bkOn">Nightly copy
+            <select id="bkOn"><option value="1">On</option><option value="0">Off</option></select>
+          </label>
+          <label for="bkKeep">Copies to keep
+            <input id="bkKeep" type="number" min="1" max="365">
+          </label>
+          <label for="bkTime">At
+            <input id="bkTime" type="time">
+          </label>
+        </div>
+        <div class="row"><button class="btn small" type="button" id="bkNow">Back up now</button> <span class="status" id="bkStatus"></span></div>
+        <h2>Keep for</h2>
+        <p class="note">Days to keep finished things. Leave a box empty to keep everything. Open to-dos, new messages and proposals waiting for you are never deleted.</p>
+        <div class="fields" id="keepFields"></div>
+        <div class="row"><button class="btn primary" type="submit">Save</button> <span class="status" id="hostingStatus"></span></div>
+        <h2>Ready?</h2>
+        <div id="hostChecks" class="group"></div>
+      </form>
+    </details>
     <p class="note" id="aboutLine"></p>
   </section>
 </main>

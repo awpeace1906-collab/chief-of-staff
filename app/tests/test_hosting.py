@@ -64,3 +64,22 @@ def test_readiness(conn, monkeypatch):
     hosting.backup(conn)
     r = hosting.readiness(conn)
     assert r["ready"] and "tunnel" in {c["id"] for c in r["checks"]}
+
+
+def test_api(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from cos.main import create_app
+    monkeypatch.delenv("COS_API_TOKEN", raising=False)
+    monkeypatch.setenv("COS_DATA_DIR", str(tmp_path))
+    with TestClient(create_app(str(tmp_path / "cos.db"))) as c:
+        h = c.get("/api/hosting").json()
+        assert h["settings"]["mode"] == "cloud" and set(h["modes"]) == {"cloud", "hybrid", "self-hosted"}
+        assert c.put("/api/settings/hosting", json={"mode": "moon"}).status_code == 422
+        assert c.put("/api/settings/hosting", json={"retention": {"messagesDays": 2}}).status_code == 422
+        assert c.put("/api/settings/hosting", json={"mode": "hybrid", "retention": {"messagesDays": 90}}).status_code == 200
+        assert c.put("/api/settings/appUrl", json="https://cos.example.com").status_code == 200
+        r = c.post("/api/hosting/backup").json()
+        assert r["file"].startswith("cos-") and r["backups"] == 1
+        h = c.get("/api/hosting").json()
+        assert h["settings"]["mode"] == "hybrid" and h["settings"]["retention"]["messagesDays"] == 90
+        assert h["appUrl"] == "https://cos.example.com" and h["lastBackup"]["file"] == r["file"]
