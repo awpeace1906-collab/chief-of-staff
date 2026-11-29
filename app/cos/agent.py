@@ -498,4 +498,6 @@ def check(conn: sqlite3.Connection, google: Google, client=None, microsoft=None,
     except Exception as e:
         audit(conn, "system", "push.failed", error=f"{e.__class__.__name__}: {e}")
         conn.commit()
+    from . import onetap  # alerts for proposals filed since the last check (never raises)
+    report["alerts"] = onetap.notify_new(conn)
     return report

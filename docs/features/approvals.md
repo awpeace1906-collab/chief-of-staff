@@ -37,7 +37,23 @@ Planned: an **Always** answer that turns an approval into a standing rule, trace
 - Exact proposals run without a model call: a day-view block (`start`, `end`), a **Move:** (`eventId`, `start`, `end`) and an email draft.
 - An approved email draft is sent only when the `email` setting has `sendApprovedDrafts: true`. It's off until the principal turns it on; until then an approved draft fails with that reason.
 
-The app needs a one-tap approve on each proposal (push notification or the brief email itself), not just a chat reply.
+## One tap: email and notifications
+
+Every pending proposal can be answered in one tap, without opening the app or signing in.
+
+- **The brief email** ends with **Needs your OK**: each proposal with an **Approve** and a **Decline** link. An email draft's link is **Review and send**.
+- **Notifications** (the iPhone app through APNs, and the installed web app through Web Push) arrive when the brief or the hourly check files new proposals: up to four, one by one, then "N more waiting". Each has **Approve** and **Decline** buttons. Both need the phone unlocked, and the iPhone answers without opening the app, then confirms ("Approved", or "Couldn't answer that"). Safari's web notifications have no buttons; tapping opens the proposal. A proposal is alerted once.
+- **An email draft never gets an Approve button on a notification**, because its text isn't shown there. Tapping it opens the app, where the whole draft is.
+
+How the links stay safe:
+- Each link names one proposal and one answer, is signed with a key kept only on the server (`onetap.key` in the secrets table), and works for `oneTap.hours` (default 48).
+- A link works once. Answering needs the proposal to still be pending, so after any answer, by link, text or the app, both of its links do nothing.
+- **Opening a link never answers anything.** Mail scanners and link previews open links on their own, so the link shows the proposal (an email draft in full) with one button, and only that button answers it. The page is not cached, sends no referrer and asks not to be indexed.
+- An approved proposal is carried out straight away, in the background, as an approval by text is. If that fails, it stays approved for the next check.
+- `cos links rotate` makes a new key; every link already sent stops working. Use it if a brief email is forwarded by mistake.
+- Every answer is in the audit log as `onetap.answer`, with `via`: `link`, `apns` or `webpush`.
+
+Settings (memory key `oneTap`): `email` and `push` (both on by default) and `hours`. Links need `appUrl`, the app's public https address; without it the email has no links. Notifications need APNs ([setup/apns.md](../setup/apns.md)) or a browser that turned them on (Settings → Notifications → Turn on).
 
 ## Proposal shape (page)
 

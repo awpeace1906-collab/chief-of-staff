@@ -43,6 +43,11 @@
     "subjectPrefix": "Juno:"
   },
   "approvals": "propose-only",
+  "oneTap": {
+    "email": true,
+    "push": true,
+    "hours": 48
+  },
   "divisions": {
     "me": {
       "label": "Me",

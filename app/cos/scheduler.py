@@ -19,7 +19,7 @@ import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from . import accounts, agent, brain, brief, evening, flights, sms, store
+from . import accounts, agent, brain, brief, evening, flights, onetap, sms, store
 from .db import audit
 from .google.api import Google
 
@@ -82,6 +82,7 @@ def tick(conn: sqlite3.Connection, lock: threading.Lock, http=None, client=None)
                     text_error = f"brief text: {e.__class__.__name__}: {e}"
             store.put_setting(conn, "scheduler", store.get_setting(conn, "scheduler", {})
                               | {"lastBriefDay": result["day"], "lastError": result["sendError"] or text_error}, actor="system")
+            onetap.notify_new(conn)  # the brief's proposals, to the phone (never raises)
         except Exception as e:  # record and retry later; never kill the server
             log.exception("scheduled brief failed")
             store.put_setting(conn, "scheduler", store.get_setting(conn, "scheduler", {})

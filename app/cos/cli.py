@@ -7,7 +7,7 @@ import sys
 
 import httpx
 
-from . import accounts, agent, brain, brief, capture, db, evening, llm, memory, sms, store
+from . import accounts, agent, brain, brief, capture, db, evening, llm, memory, onetap, sms, store
 from .google import oauth
 from .google.api import Google
 from .importer import export_all, import_board, import_brain, import_config, import_page
@@ -61,6 +61,9 @@ def main(argv: list[str] | None = None) -> int:
     smsp.add_argument("action", choices=["status", "test"])
     smsp.add_argument("--live", action="store_true", help="also check the number and webhook on Telnyx")
     smsp.add_argument("--show-webhook", action="store_true", help="print the full webhook URL to paste into Telnyx")
+
+    lk = sub.add_parser("links", help="one-tap approval links: rotate the key to kill every link already sent")
+    lk.add_argument("action", choices=["rotate"])
 
     sub.add_parser("capture", help="read new mail and update the board")
     sub.add_parser("check", help="the hourly check now: approvals, messages, new mail")
@@ -148,6 +151,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{mark} {ch['label']}" + (f"\n    → {ch['fix']}" if ch["fix"] and ch["ok"] is not True else ""))
             print(("READY" if r["ready"] else "NOT READY") + (f"  ·  webhook: {r['webhook']}" if r["webhook"] else ""))
             return 0 if r["ready"] else 1
+    elif args.cmd == "links":
+        onetap.rotate(conn)
+        print("New signing key: every approval link already sent (email or notification) no longer works.")
     elif args.cmd == "check":
         _print(agent.check(conn, Google(conn), microsoft=accounts.microsoft_clients(conn) or None))
     elif args.cmd == "brain":

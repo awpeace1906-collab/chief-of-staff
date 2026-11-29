@@ -1,6 +1,6 @@
 # Push to the iPhone app (APNs)
 
-After each hourly check, the server sends a silent push (`content-available`) to every registered iPhone so the app can refresh in the background. The app is the iOS shell ([ios.md](ios.md)). Without this setup, everything else still works; the phone just isn't woken.
+After each hourly check, the server sends a silent push (`content-available`) to every registered iPhone so the app can refresh in the background. When the brief or a check files new proposals, it also sends a visible alert with **Approve** and **Decline** buttons ([one tap](../features/approvals.md#one-tap-email-and-notifications)). The app is the iOS shell ([ios.md](ios.md)). Without this setup, everything else still works; the phone just isn't woken.
 
 ## 1. Make a key (Apple Developer portal, once)
 
@@ -43,6 +43,7 @@ Then `POST /api/check/run`; the phone should wake.
 - Device tokens are kept in the server's secrets table. They never go into settings, `/api/export` or memory.
 - The provider token (an ES256 JWT) is made from the key and reused for about 50 minutes.
 - Pushes are `apns-push-type: background`, `apns-priority: 5`, payload `{"aps": {"content-available": 1}}`.
+- Proposal alerts are `apns-push-type: alert`, `apns-priority: 10`, `aps.category` `PROPOSAL` (Approve and Decline, with the two signed links as `approve` and `decline` beside `aps`) or `PROPOSAL_OPEN` (an email draft or a summary: no buttons, no links). `thread-id` groups them. The app registers both categories and answers the buttons itself (`ProposalActions` in `MainViewController.swift`) by posting the link to `/a/<link>?via=apns`; a tap on the alert itself goes to the web app, which opens Today.
 - Tokens Apple reports as dead (`410`, or `400 BadDeviceToken`) are removed. Other failures keep the token for next time.
 - A push failure never fails the check; it's written to the audit log as `push.failed`.
 - iOS decides when (and whether) to deliver silent pushes, and throttles them. Opening the app is what reliably refreshes it.
