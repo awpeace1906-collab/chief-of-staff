@@ -1,0 +1,6 @@
+# HTTPS for the app (docker compose --profile https). Caddy gets and renews the certificate itself;
+# COS_DOMAIN must already point at this machine, with ports 80 and 443 reachable.
+{$COS_DOMAIN} {
+	encode gzip
+	reverse_proxy cos:8700
+}

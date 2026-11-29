@@ -35,7 +35,8 @@ A starting point is in [`examples/memory/`](../examples/memory/), with a fiction
 | `mailRules`, `calendarRules`, `notificationRules`, `emailRules` | Imported as rules |
 | `home` | `{label, lat?, lon?, airport?}`: the fallback starting point when the phone's location isn't fresh ([location](features/location.md)) |
 | `location` | `{freshHours?, homeRadiusKm?}`: how long a phone report counts, and how near home reads as home |
-| `google`, `microsoft`, `hosting`, `sms`, `appUrl`, `check`, `connector` | Connection and hosting settings (no secrets). `connector`: `{enabled, scope: "read" \| "propose"}` for the memory connector ([features/memory-connector.md](features/memory-connector.md)) |
+| `hosting` | `{mode, backup: {enabled, dir, keep, time}, retention: {messagesDays, briefsDays, closedItemsDays, proposalsDays, auditDays}}`: where the app runs (cloud \| hybrid \| self-hosted), the nightly backup, and how long finished things are kept (empty keeps everything) ([deployment](deployment.md#backups-retention-and-readiness)) |
+| `google`, `microsoft`, `sms`, `appUrl`, `check`, `connector` | Connection and hosting settings (no secrets). `connector`: `{enabled, scope: "read" \| "propose"}` for the memory connector ([features/memory-connector.md](features/memory-connector.md)) |
 | `openItems` | Seed to-dos for a first import |
 
 The app imports these as settings and rules (`cos import --memory`). Unknown keys are kept in the file and ignored by the app, so the agent can store more context there.

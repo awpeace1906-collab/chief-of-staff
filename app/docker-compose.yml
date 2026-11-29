@@ -1,15 +1,51 @@
+# Chief of Staff on your own machine (docs/deployment.md). Settings live in .env (see .env.example).
+#
+#   docker compose up -d                      # the app on http://127.0.0.1:8700 (this machine only)
+#   docker compose --profile https up -d      # plus Caddy: HTTPS for COS_DOMAIN, certificate from Let's Encrypt
+#   docker compose --profile tunnel up -d     # plus Cloudflare Tunnel: HTTPS with no open ports (hybrid)
+name: chief-of-staff
+
 services:
   cos:
-    build: .
+    build:
+      context: .
+      args:
+        COS_EXTRAS: ${COS_EXTRAS:-push}
     ports:
       - "127.0.0.1:8700:8700"
     volumes:
       - cos-data:/data
       - ${COS_MEMORY_DIR:?set COS_MEMORY_DIR in .env to your <agent>-memory folder}:/memory
+    env_file: .env
     environment:
-      COS_API_TOKEN: ${COS_API_TOKEN:?set COS_API_TOKEN in .env}
       COS_MEMORY_DIR: /memory
+      COS_DATA_DIR: /data
+      COS_SCHEDULER: "1"
+    restart: unless-stopped
+
+  caddy:
+    profiles: ["https"]
+    image: caddy:2.8.4
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      COS_DOMAIN: ${COS_DOMAIN:-}   # the name that points at this machine (required for this profile)
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [cos]
+    restart: unless-stopped
+
+  tunnel:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:2024.12.2
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}   # Cloudflare Zero Trust → Networks → Tunnels (required for this profile)
+    depends_on: [cos]
     restart: unless-stopped
 
 volumes:
   cos-data:
+  caddy-data:
