@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -109,12 +110,68 @@ def default_path() -> Path:
     return Path(os.environ.get("COS_DATA_DIR", "./data")) / "cos.db"
 
 
+class Rows:
+    """A finished query: its rows already fetched, so nothing is left running on the shared connection."""
+
+    def __init__(self, cur: sqlite3.Cursor):
+        self.rows = cur.fetchall()
+        self.lastrowid, self.rowcount, self.description = cur.lastrowid, cur.rowcount, cur.description
+        cur.close()
+
+    def fetchone(self):
+        return self.rows.pop(0) if self.rows else None
+
+    def fetchall(self):
+        rows, self.rows = self.rows, []
+        return rows
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+
+class LockedConnection(sqlite3.Connection):
+    """One connection shared by request handlers, the scheduler and background jobs, used by one thread at a
+    time. Python's sqlite3 module is not safe for overlapping use of one connection (two requests at once fail
+    with "bad parameter or other API misuse"), so every call runs under a lock and a query's rows are read before
+    the lock is released. Threads still share one transaction: the app never rolls back, so a commit from one
+    thread can only save another's writes early, never lose them. `run_lock` (main.py) stays the separate,
+    coarser lock that keeps captures, briefs and approvals from running at the same time."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.lock = threading.RLock()
+
+    def execute(self, sql, params=()):
+        with self.lock:
+            return Rows(super().execute(sql, params))
+
+    def executemany(self, sql, seq):
+        with self.lock:
+            return Rows(super().executemany(sql, seq))
+
+    def executescript(self, script):
+        with self.lock:
+            return super().executescript(script)
+
+    def commit(self):
+        with self.lock:
+            super().commit()
+
+    def rollback(self):
+        with self.lock:
+            super().rollback()
+
+    def close(self):
+        with self.lock:
+            super().close()
+
+
 def connect(path: Path | str | None = None) -> sqlite3.Connection:
     path = Path(path) if path else default_path()
     if str(path) != ":memory:":
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch(mode=0o600, exist_ok=True)  # holds OAuth tokens: owner-only
-    conn = sqlite3.connect(path, check_same_thread=False)
+    conn = sqlite3.connect(path, check_same_thread=False, factory=LockedConnection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
