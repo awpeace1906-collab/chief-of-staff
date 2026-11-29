@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from . import (__version__, accounts, agent, ai, brain, brief, capture, connector, db, evening, llm, location,
-               onetap, people, push, schedule, scheduler, sms, store, voice, webpush)
+               calls, onetap, people, push, schedule, scheduler, sms, speech, store, voice, webpush)
 from .google import oauth
 from .google.api import Google
 from .importer import export_all, import_page
@@ -479,6 +479,22 @@ def create_app(db_path: str | None = None, http: httpx.Client | None = None, cli
         except Exception as e:  # say what failed instead of a bare 500
             raise HTTPException(500, f"transcription failed: {e.__class__.__name__}: {e}")
 
+    @app.get("/api/voice", dependencies=api)
+    def voice_status():
+        """What the Talk tab can offer. No database access, so it can run beside anything."""
+        return {"transcribe": voice.available(), "speak": speech.available()}
+
+    @app.post("/api/voice/speak", dependencies=api)
+    def voice_speak(body: dict = Body(...)):
+        """A reply read aloud by local Piper, as WAV. Not stored."""
+        try:
+            audio = speech.synthesize(str(body.get("text") or ""))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        except speech.SpeechUnavailable as e:
+            raise HTTPException(501, str(e))
+        return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
     # Text messaging: inbound webhook, and what happens next
 
     def after_text(c, result: dict) -> None:
@@ -499,6 +515,40 @@ def create_app(db_path: str | None = None, http: httpx.Client | None = None, cli
         except Exception as e:  # never surface to the carrier; the hourly check retries messages
             db.audit(c, "system", "sms.followup_failed", error=f"{e.__class__.__name__}: {e}")
             c.commit()
+
+    def after_voice_note(c, sender: str, typed: str, audio: list[dict]) -> None:
+        """A voice note by text: transcribe it here (the audio is never stored), then treat the words as a text.
+        Nothing is downloaded for anyone but the principal."""
+        if not sms.is_owner(c, sender):
+            db.audit(c, "system", "sms.ignored", sender=sms.digits(sender)[-4:], voice=True)
+            c.commit()
+            return
+        try:
+            heard = []
+            for item in audio:
+                data, suffix = sms.fetch_audio(item, http)
+                heard.append(voice.transcribe(data, suffix=suffix))
+                del data
+            words = " ".join(w for w in [typed.strip(), *heard] if w).strip()
+        except voice.VoiceUnavailable:
+            words = None
+            reply = "I got a voice note, but this server can't transcribe yet. Could you type it?"
+        except Exception as e:
+            words = None
+            reply = "I couldn't hear that voice note. Could you try again, or type it?"
+            db.audit(c, "system", "sms.voice_failed", error=f"{e.__class__.__name__}: {e}")
+            c.commit()
+        if not words:
+            try:
+                sms.send(c, reply if words is None else "That voice note sounded empty. Could you try again?", http)
+            except Exception:
+                pass
+            return
+        db.audit(c, "user", "sms.voice_note", chars=len(words))
+        result = sms.handle_inbound(c, sender, words, voice=True)
+        if result["message"]:  # say what was heard, so a mishearing shows straight away
+            result["reply"] = f"Heard: \u201c{words[:300]}{'…' if len(words) > 300 else ''}\u201d On it."
+        after_text(c, result)
 
     @app.api_route("/hooks/sms/{provider}/{secret}", methods=["GET", "POST"])
     async def sms_hook(provider: str, secret: str, request: Request, c=Depends(get_conn)):
@@ -524,11 +574,89 @@ def create_app(db_path: str | None = None, http: httpx.Client | None = None, cli
             parsed = sms.parse_inbound(provider, payload)
         except ValueError:
             raise HTTPException(404)
-        if parsed:
+        audio = sms.audio_media(provider, payload) if parsed else []
+        if parsed and audio:
+            runner(lambda: after_voice_note(c, parsed[0], parsed[1], audio))
+        elif parsed:
             result = sms.handle_inbound(c, *parsed)
             if result["reply"] or result["approved"] or result["message"]:
                 runner(lambda: after_text(c, result))
         return {"ok": True}
+
+    # Calls through a Telnyx TeXML application (calls.py)
+
+    def call_job(c, st: dict, job) -> None:
+        """Background work a call step asked for; the call is answered first."""
+        kind, arg = job
+        try:
+            if kind == "execute":
+                with run_lock:
+                    results = agent.execute_approved(c, Google(c, http), client=client, only=set(arg))
+                if st.get("ended"):  # the call is over and its summary went out: text the results now
+                    lines = [f"{'✓' if r['status'] == 'done' else '✗'} {store.get_proposal(c, r['id']).get('title') or r['id']}: "
+                             f"{r['result']}" for r in results]
+                    if lines:
+                        sms.send(c, "\n".join(lines), http)
+                else:
+                    st["results"] += results
+            elif kind == "answer":
+                with run_lock:
+                    out = agent.handle_messages(c, Google(c, http), client=client, only={arg}, http=http)
+                reply = next((r.get("reply") for r in out if r["id"] == arg and r.get("reply")), None) \
+                    or "Sorry, I couldn't answer that just now. I'll try again at the next check and text you."
+                if st.get("ended") or st["textReply"]:
+                    sms.send(c, reply, http)
+                else:
+                    st["reply"] = reply
+            elif kind == "text":
+                sms.send(c, arg, http)
+            elif kind == "summary":
+                with run_lock:  # after any approval still being carried out
+                    pass
+                text = calls.summary(c, st)
+                if text:
+                    sms.send(c, text, http)
+        except Exception as e:
+            db.audit(c, "system", "call.followup_failed", kind=kind, error=f"{e.__class__.__name__}: {e}")
+            c.commit()
+
+    @app.post("/hooks/call/{provider}/{secret}/{step}")
+    async def call_hook(provider: str, secret: str, step: str, request: Request, c=Depends(get_conn)):
+        expected = os.environ.get("COS_HOOK_SECRET")
+        if not expected or not secrets.compare_digest(secret, expected) or provider != "telnyx" or step not in calls.STEPS:
+            raise HTTPException(404)
+        raw = await request.body()
+        if not sms.verify_telnyx(raw, request.headers):
+            db.audit(c, "system", "call.bad_signature")
+            c.commit()
+            raise HTTPException(403, "bad signature")
+        from urllib.parse import parse_qsl
+        form = dict(parse_qsl(raw.decode("utf-8", "replace")))
+        call_id = (form.get("CallSid") or form.get("CallControlId") or "")[:128]
+        if not call_id:
+            raise HTTPException(422, "no call id")
+        base = (store.get_setting(c, "appUrl") or str(request.base_url)).rstrip("/") + f"/hooks/call/telnyx/{secret}"
+        caller = form.get("From") or ""
+        job = None
+        if step == "status":
+            if form.get("CallStatus") in {"completed", "busy", "failed", "no-answer", "canceled"}:
+                st = calls.forget(call_id)
+                if st:
+                    st["ended"] = True
+                    db.audit(c, "user", "call.end", questions=st["questions"], approved=len(st["approved"]))
+                    c.commit()
+                    runner(lambda: call_job(c, st, ("summary", None)))
+            return {"ok": True}
+        if step == "start":
+            body, job = calls.start(c, call_id, caller, base)
+        elif step == "turn":
+            body, job = calls.turn(c, call_id, caller, form.get("SpeechResult") or "", base)
+        else:
+            body, job = calls.wait(c, call_id, base)
+        if job:
+            st = calls.state(call_id)
+            runner(lambda: call_job(c, st, job))
+        return Response(body, media_type="application/xml")
 
     @app.get("/api/sms/readiness", dependencies=api)
     def sms_readiness(request: Request, live: bool = False, c=Depends(get_conn)):
@@ -567,6 +695,8 @@ def create_app(db_path: str | None = None, http: httpx.Client | None = None, cli
             "ai": routes,
             "brain": {"configured": bool(os.environ.get("BRAIN_GIST_TOKEN")),
                       "lastSync": (store.get_setting(c, "brain", {}) or {}).get("lastSync")},
+            "voice": {"transcribe": voice.available(), "speak": speech.available()},
+            "calls": {"enabled": calls.enabled(c)},
             "sms": {"configured": sms.configured(c), "provider": sms.settings(c).get("provider"),
                     "briefByText": bool(sms.settings(c).get("briefByText"))},
             "scheduler": {"running": os.environ.get("COS_SCHEDULER") == "1", "lastBriefDay": sched.get("lastBriefDay"),
@@ -726,7 +856,8 @@ def create_app(db_path: str | None = None, http: httpx.Client | None = None, cli
         sender = body.get("from", "owner")
         try:
             mine = str(sender).lower() in {"assistant", store.assistant_name(c).lower()}
-            return store.add_message(c, "assistant" if mine else "owner", body.get("text", ""))
+            spoken = {"voice": True} if body.get("voice") and not mine else None  # dictated in Talk
+            return store.add_message(c, "assistant" if mine else "owner", body.get("text", ""), data=spoken)
         except ValueError as e:
             raise HTTPException(422, str(e))
 

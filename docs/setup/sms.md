@@ -77,9 +77,9 @@ Only `ownerNumber` is ever answered or texted. Texts from anyone else are ignore
 
 With `briefByText` on, the daily brief also arrives as a short text: the subject, the numbered proposals and how to approve. Set `appUrl` in settings to include a link to the app.
 
-## Not yet
+## Voice notes and calls
 
-Voice notes and calls (v0.6) need speech-to-text, either on the server (faster-whisper) or through the carrier. The texting pieces above don't depend on them.
+Send the agent a voice note by text, or call its number: see [voice.md](voice.md). The texting pieces above don't depend on them.
 
 ## Go live (Telnyx on the hosted app)
 

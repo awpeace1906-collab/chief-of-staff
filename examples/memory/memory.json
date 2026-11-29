@@ -43,6 +43,11 @@
     "subjectPrefix": "Juno:"
   },
   "approvals": "propose-only",
+  "calls": {
+    "enabled": false,
+    "voice": "Polly.Joanna-Neural",
+    "language": "en-US"
+  },
   "oneTap": {
     "email": true,
     "push": true,

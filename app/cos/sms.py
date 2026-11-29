@@ -63,6 +63,39 @@ def parse_inbound(provider: str, payload: dict) -> tuple[str, str] | None:
     raise ValueError(f"unknown SMS provider '{provider}'")
 
 
+def is_owner(conn: sqlite3.Connection, number: str | None) -> bool:
+    """True only for the principal's own number, and only once texting is set up."""
+    return configured(conn) and bool(digits(number)) and digits(number) == digits(settings(conn)["ownerNumber"])
+
+
+AUDIO_MAX_BYTES = 10 * 1024 * 1024  # a few minutes of AMR/AAC; MMS caps far below this anyway
+
+
+def audio_media(provider: str, payload: dict) -> list[dict]:
+    """Voice notes on an inbound text: [{url, type}] for each audio attachment (Telnyx MMS only)."""
+    if provider != "telnyx":
+        return []
+    media = ((payload.get("data") or {}).get("payload") or {}).get("media") or []
+    return [{"url": m["url"], "type": m.get("content_type") or ""} for m in media
+            if isinstance(m, dict) and str(m.get("url", "")).startswith("https://")
+            and str(m.get("content_type", "")).startswith("audio/")]
+
+
+SUFFIX = {"audio/amr": ".amr", "audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/aac": ".aac", "audio/mpeg": ".mp3",
+          "audio/ogg": ".ogg", "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/3gpp": ".3gp", "audio/webm": ".webm"}
+
+
+def fetch_audio(item: dict, http: httpx.Client | None = None) -> tuple[bytes, str]:
+    """Download one voice note into memory (never to disk here). Returns (bytes, file suffix)."""
+    http = http or httpx.Client(timeout=30)
+    headers = {"Authorization": f"Bearer {os.environ['TELNYX_API_KEY']}"} if os.environ.get("TELNYX_API_KEY") else {}
+    r = http.get(item["url"], headers=headers, follow_redirects=True)
+    r.raise_for_status()
+    if len(r.content) > AUDIO_MAX_BYTES:
+        raise ValueError("voice note too long")
+    return r.content, SUFFIX.get(item["type"].split(";")[0].strip(), ".audio")
+
+
 def send(conn: sqlite3.Connection, text: str, http: httpx.Client | None = None, to: str | None = None) -> int:
     """Text the principal (only the principal). Splits long text; returns the number of parts sent."""
     s = settings(conn)
@@ -127,15 +160,35 @@ def proposal_list(conn: sqlite3.Connection) -> str:
     return "Waiting for your OK:\n" + "\n".join(lines) + "\nReply \"approve 1, 3\" or \"decline 2\"."
 
 
-def handle_inbound(conn: sqlite3.Connection, sender: str, text: str) -> dict:
-    """Decide what an inbound text is. Returns {"reply": str|None, "approved": [ids], "message": id|None}."""
+NUMBER_WORDS = {w: str(i) for i, w in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+    "seventeen eighteen nineteen twenty".split())} | {"won": "1", "to": "2", "too": "2", "for": "4", "ate": "8",
+                                                     "first": "1", "second": "2", "third": "3", "fourth": "4"}
+
+
+def spoken(text: str) -> str:
+    """Speech as a command: "Approve number one and three." -> "approve 1 and 3". Other words are kept, so a
+    sentence that isn't a command stays one (and doesn't match COMMAND)."""
+    t = re.sub(r"[^\w\s,]", " ", (text or "").lower())
+    t = re.sub(r"\b(number|numbers|please|proposal|proposals|okay)\b", " ", t)
+    words = t.split()
+    if words and words[0] in {"approve", "ok", "yes", "decline", "no", "skip"}:
+        words = [words[0]] + [NUMBER_WORDS.get(w, w) for w in words[1:]]
+    return " ".join(words)
+
+
+def handle_inbound(conn: sqlite3.Connection, sender: str, text: str, voice: bool = False) -> dict:
+    """Decide what an inbound text (or a transcribed voice note, `voice`) is.
+    Returns {"reply": str|None, "approved": [ids], "message": id|None}."""
     s = settings(conn)
     if not configured(conn) or digits(sender) != digits(s["ownerNumber"]):
         audit(conn, "system", "sms.ignored", sender=digits(sender)[-4:])
         conn.commit()
         return {"reply": None, "approved": [], "message": None}
     text = (text or "").strip()
-    if text.lower() in {"list", "?", "proposals", "pending"}:
+    if voice and COMMAND.match(spoken(text)):
+        text = spoken(text)
+    if text.lower().rstrip(".") in {"list", "?", "proposals", "pending"}:
         return {"reply": proposal_list(conn), "approved": [], "message": None}
     m = COMMAND.match(text)
     if m:
@@ -161,7 +214,7 @@ def handle_inbound(conn: sqlite3.Connection, sender: str, text: str) -> dict:
         return {"reply": " ".join(parts), "approved": [p["id"] for p in done if status == "approved"], "message": None}
     if not text:
         return {"reply": None, "approved": [], "message": None}
-    msg = store.add_message(conn, "owner", text, channel="sms")
+    msg = store.add_message(conn, "owner", text, channel="sms", data={"voice": True} if voice else None)
     return {"reply": None, "approved": [], "message": msg["id"]}
 
 
