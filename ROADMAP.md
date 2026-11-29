@@ -67,7 +67,7 @@ See [docs/self-contained.md](docs/self-contained.md).
 - [x] Two silos: the core holds no principal data; memory is `<agent>-memory` with a permanent agent id, and a rename moves it ([docs/memory.md](docs/memory.md))
 - [x] v0.6 Voice notes (faster-whisper); calls via carrier speech; Piper for replies ([docs/setup/voice.md](docs/setup/voice.md))
 - [x] v0.7 Brain sync (two-way, optional); export/backup (moved up into v0.4.1)
-- [ ] Cut over from the Claude Code scheduled tasks and the page to the hosted app
+- [ ] Cut over from the Claude Code scheduled tasks and the page to the hosted app (runbook and tooling ready: [docs/cutover.md](docs/cutover.md); brief parity check, page import keeps statuses)
 
 ## The app: later
 

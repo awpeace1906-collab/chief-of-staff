@@ -97,6 +97,8 @@ The core never changes between stages. What moves is where memory lives, where s
 
 ### Stage 1 checklist
 
+The step-by-step runbook, with the brief comparison and the page export, is [cutover.md](cutover.md).
+
 1. Host the app, connect Google (with calendar write) and Microsoft, set the secrets (Anthropic key, access key, optional AERODATABOX_KEY).
 2. Clone `<agent>-memory` beside the app (or set `COS_MEMORY_DIR`), `cos import --memory`, then `cos import --page` for the page's data.
 3. Run both for two weeks. Compare each morning's brief, as the parity line does.

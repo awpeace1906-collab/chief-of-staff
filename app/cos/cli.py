@@ -7,7 +7,7 @@ import sys
 
 import httpx
 
-from . import accounts, agent, brain, brief, capture, db, evening, hosting, llm, memory, onetap, sms, store
+from . import accounts, agent, brain, brief, capture, db, evening, hosting, llm, memory, onetap, parity, sms, store
 from .google import oauth
 from .google.api import Google
 from .importer import export_all, import_board, import_brain, import_config, import_page
@@ -62,6 +62,9 @@ def main(argv: list[str] | None = None) -> int:
     smsp.add_argument("--live", action="store_true", help="also check the number and webhook on Telnyx")
     smsp.add_argument("--show-webhook", action="store_true", help="print the full webhook URL to paste into Telnyx")
 
+    par = sub.add_parser("parity", help="cut-over: compare the app's brief with the old setup's")
+    par.add_argument("--day", help="YYYY-MM-DD (default today); runs the comparison first")
+    par.add_argument("--run", action="store_true", help="compare today's briefs now")
     sub.add_parser("backup", help="copy the database now (also nightly; Settings → Advanced → Hosting)")
     sub.add_parser("prune", help="delete what is older than the retention settings allow")
     sub.add_parser("hosting", help="the hosting readiness checklist for this server")
@@ -154,6 +157,15 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{mark} {ch['label']}" + (f"\n    → {ch['fix']}" if ch["fix"] and ch["ok"] is not True else ""))
             print(("READY" if r["ready"] else "NOT READY") + (f"  ·  webhook: {r['webhook']}" if r["webhook"] else ""))
             return 0 if r["ready"] else 1
+    elif args.cmd == "parity":
+        if args.run or args.day:
+            from datetime import date as _date
+            _print(parity.run(conn, Google(conn), _date.fromisoformat(args.day) if args.day else None))
+        st = parity.status(conn)
+        for e in st["log"]:
+            print(f"{e['day']}  " + (f"{e['score']:.0%} of {e['reference']} lines" if "score" in e else e.get("problem", "")))
+        print(f"streak {st['streak']}/{st['days']} days at {st['threshold']:.0%}: " + ("READY" if st["ready"] else "not yet"))
+        return 0 if st["ready"] else 1
     elif args.cmd == "backup":
         print(hosting.backup(conn))
     elif args.cmd == "prune":
