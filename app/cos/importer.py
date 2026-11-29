@@ -45,7 +45,7 @@ def import_config(conn: sqlite3.Connection, config_dir: Path) -> dict:
         cfg["assistant"] = cfg["assistant"] | {"id": prefix}  # pin the id the first time it's read
         for key in ("assistant", "timezone", "brief", "approvals", "divisions", "hosting", "openItems", "google",
                     "microsoft", "sms", "appUrl", "check", "home", "location", "people", "connector", "oneTap",
-                    "calls"):
+                    "calls", "parity"):
             if key in cfg:
                 put_setting(conn, key, cfg[key], actor="system")
                 counts["settings"] += 1
@@ -135,7 +135,7 @@ def import_page(conn: sqlite3.Connection, data: dict) -> dict:
         add_item(conn, {
             "id": item_id, "title": it["title"], "direction": it.get("direction") or "i-owe",
             "division": division_or_owner(conn, it.get("division")),
-            "status": "done" if it.get("status") == "done" else "open",
+            "status": it.get("status") if it.get("status") in BOARD_STATUSES else "open",  # dropped stays dropped
             "due": it.get("due"), "notes": it.get("notes") or "",
             "source": {"kind": kind, "label": label} if label else {"kind": "manual"},
             "createdAt": it.get("createdAt") or now(),

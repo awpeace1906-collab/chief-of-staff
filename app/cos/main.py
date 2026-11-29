@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from . import (__version__, accounts, agent, ai, brain, brief, capture, connector, db, evening, llm, location,
-               calls, hosting, onetap, people, push, schedule, scheduler, sms, speech, store, voice, webpush)
+               calls, hosting, onetap, parity, people, push, schedule, scheduler, sms, speech, store, voice, webpush)
 from .google import oauth
 from .google.api import Google
 from .importer import export_all, import_page
@@ -483,6 +483,21 @@ def create_app(db_path: str | None = None, http: httpx.Client | None = None, cli
             raise HTTPException(501, str(e))
         except Exception as e:  # say what failed instead of a bare 500
             raise HTTPException(500, f"transcription failed: {e.__class__.__name__}: {e}")
+
+    # Cut-over: the app's brief beside the old one (parity.py)
+
+    @app.get("/api/parity", dependencies=api)
+    def parity_status(c=Depends(get_conn)):
+        return parity.status(c)
+
+    @app.post("/api/parity/run", dependencies=api)
+    def parity_run(day: str | None = None, c=Depends(get_conn)):
+        from datetime import date as _date
+        try:
+            the_day = _date.fromisoformat(day) if day else None
+        except ValueError:
+            raise HTTPException(422, "day must be YYYY-MM-DD")
+        return google_call(lambda: parity.run(c, Google(c, http), the_day))
 
     # Hosting: mode, readiness, backups and retention (Settings → Advanced → Hosting)
 
