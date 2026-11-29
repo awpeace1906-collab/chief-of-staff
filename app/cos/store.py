@@ -293,7 +293,7 @@ def list_messages(conn: sqlite3.Connection, limit: int = 40, status: str | None 
     sql, args = "SELECT * FROM messages", []
     if status:
         sql, args = sql + " WHERE status = ?", [status]
-    rows = conn.execute(sql + " ORDER BY at DESC LIMIT ?", args + [limit]).fetchall()
+    rows = conn.execute(sql + " ORDER BY at DESC, rowid DESC LIMIT ?", args + [limit]).fetchall()  # same-second ties: insert order
     return [{"id": r["id"], "at": r["at"], "from": r["sender"], "status": r["status"], "text": r["text"],
              "channel": r["channel"], "ref": r["ref"], "kind": r["kind"],
              "data": json.loads(r["data"]) if r["data"] else None} for r in reversed(rows)]

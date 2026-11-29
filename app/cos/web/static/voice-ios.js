@@ -123,6 +123,7 @@
         if (!text) { show("Didn't catch that. Try again."); return; }
         say.value = say.value.trim() ? say.value.trim() + " " + text : text;
         say.dispatchEvent(new Event("input", { bubbles: true }));
+        document.dispatchEvent(new CustomEvent("cos:dictated", { detail: text }));  // Send marks it a voice note
         say.focus();
         show("");
       }, function (e) { show(e.message); }).then(function () { working = false; btn.disabled = false; });

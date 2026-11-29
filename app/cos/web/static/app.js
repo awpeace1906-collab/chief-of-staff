@@ -465,6 +465,7 @@
       const b = el("div", "msg " + (mine ? "me" : "agent") + (mine && m.kind === "db" && m.status === "new" ? " queued" : ""));
       b.append(el("span", "who", mine ? (m.kind === "db" ? (m.status === "new" ? "You · waiting for " + state.agent : "You · sent") : "You · asked") : (m.kind === "db" ? state.agent : state.agent + " · quick answer")));
       b.append(document.createTextNode(m.text || ""));
+      if (!mine && state.voice?.speak && m.text && m.text !== "Thinking…") b.append(playButton(m.text));
       box.append(b);
     }
     if (!$("talk").hidden) box.lastElementChild?.scrollIntoView({ block: "nearest" });
@@ -490,13 +491,73 @@
     if (!text) return;
     $("sendBtn").disabled = true;
     try {
-      await send("/api/messages", "POST", { text });
+      await send("/api/messages", "POST", { text, voice: state.dictated && text.includes(state.dictated) });
+      state.dictated = "";
       $("say").value = "";
       $("talkStatus").textContent = "Sent. " + state.agent + " answers here shortly.";
       refresh();
     } catch (e) { flash("That didn't send: " + e.message); }
     finally { $("sendBtn").disabled = !state.canWrite; }
   }
+
+  // Voice: spoken replies (local Piper on the server) and, in a browser, dictation (local Whisper on the server).
+  // The iPhone app adds its own mic (voice-ios.js), so the browser mic only shows without it.
+  let playing = null;
+  function playButton(text) {
+    const b = el("button", "btn quiet small play", "▶ Play"); b.type = "button";
+    b.setAttribute("aria-label", "Read this reply aloud");
+    b.addEventListener("click", async () => {
+      if (playing) { playing.audio.pause(); const was = playing.btn; playing.btn.textContent = "▶ Play"; playing = null; if (was === b) return; }
+      b.disabled = true; b.textContent = "…";
+      try {
+        const r = await fetch("/api/voice/speak", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const url = URL.createObjectURL(await r.blob()), audio = new Audio(url);
+        playing = { audio, btn: b };
+        audio.addEventListener("ended", () => { URL.revokeObjectURL(url); b.textContent = "▶ Play"; if (playing?.btn === b) playing = null; });
+        b.textContent = "■ Stop"; await audio.play();
+      } catch (e) { b.textContent = "Couldn't play"; }
+      finally { b.disabled = false; }
+    });
+    return b;
+  }
+
+  function addBrowserMic() {
+    if (window.COSNative || $("micBtn") || !state.voice?.transcribe || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return;
+    const btn = el("button", "btn", "🎤 Speak"); btn.type = "button"; btn.id = "micBtn";
+    btn.setAttribute("aria-label", "Dictate a message");
+    $("askBtn").before(btn);
+    let rec = null, chunks = [];
+    btn.addEventListener("click", async () => {
+      if (rec) { rec.stop(); return; }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        chunks = []; rec = new MediaRecorder(stream);
+        rec.addEventListener("dataavailable", (e) => e.data.size && chunks.push(e.data));
+        rec.addEventListener("stop", async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const type = rec.mimeType || "audio/webm"; rec = null;
+          btn.textContent = "🎤 Speak"; btn.classList.remove("primary"); btn.disabled = true;
+          $("talkStatus").textContent = "Transcribing…";
+          try {
+            const form = new FormData();
+            form.append("audio", new Blob(chunks, { type }), type.includes("mp4") ? "voice.m4a" : "voice.webm");
+            const { text } = await api("/api/voice/transcribe", { method: "POST", body: form });
+            if (!text) { $("talkStatus").textContent = "Didn't catch that. Try again."; return; }
+            $("say").value = $("say").value.trim() ? $("say").value.trim() + " " + text : text;
+            state.dictated = text; $("say").focus();
+            $("talkStatus").textContent = "Check it, then Ask or Send.";
+          } catch (e) { $("talkStatus").textContent = "Couldn't transcribe: " + e.message; }
+          finally { btn.disabled = false; }
+        });
+        rec.start();
+        btn.textContent = "■ Stop"; btn.classList.add("primary");
+        $("talkStatus").textContent = "Listening… tap Stop when you're done.";
+      } catch (e) { $("talkStatus").textContent = "No microphone: " + e.message; rec = null; }
+    });
+  }
+  document.addEventListener("cos:dictated", (e) => { state.dictated = String(e.detail || ""); });
+  api("/api/voice").then((v) => { state.voice = v || {}; addBrowserMic(); renderThread(); }).catch(() => {});
 
   function busy(on) { $("askBtn").disabled = on; $("stopBtn").hidden = true; $("talkStatus").textContent = on ? "Asking…" : ""; }
   $("askBtn").addEventListener("click", ask);
@@ -826,6 +887,12 @@
     const smsLine = conn("Texting", st.sms.configured ? `On (${st.sms.provider})` + (st.sms.briefByText ? " · brief by text" : "") : "Not set up (needs a phone number)", st.sms.configured ? true : null);
     box.append(smsLine);
     box.append(notifyRow());
+    const v = st.voice || {}, calls = st.calls || {};
+    const voiceRow = conn("Voice", [v.transcribe ? "Voice notes on" : "Voice notes off", v.speak ? "spoken replies on" : "spoken replies off",
+      calls.enabled ? "calls on" : "calls off"].join(" · "), v.transcribe || v.speak || calls.enabled ? true : null);
+    voiceRow.append(el("p", "note", "Voice notes and spoken replies run on this server; audio is never kept." +
+      (calls.enabled ? " On calls, speech goes through the phone company (Telnyx) until it moves in-house." : "")));
+    box.append(voiceRow);
     // the go-live checklist: show the next step that isn't done yet
     api("/api/sms/readiness").then((r) => {
       const next = r.checks.find((ch) => ch.ok === false);

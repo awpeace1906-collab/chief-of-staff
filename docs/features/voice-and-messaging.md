@@ -1,6 +1,6 @@
 # Voice and messaging
 
-**Status:** texting is built (v0.5, [setup](../setup/sms.md)): Telnyx or VoIP.ms, principal-only, "list", "approve 1, 3", "decline 2", messages answered by text, and the brief by text. Voice notes and calls are still spec.
+**Status:** texting is built (v0.5, [setup](../setup/sms.md)): Telnyx or VoIP.ms, principal-only, "list", "approve 1, 3", "decline 2", messages answered by text, and the brief by text. Voice is built (v0.6, [setup](../setup/voice.md)): voice notes by text (Telnyx MMS) and in Talk, transcribed by local Whisper; spoken replies by local Piper; and calls through a Telnyx TeXML application with the carrier's speech, spoken approvals read back for a yes, and a text after the call. `undo` is still planned.
 
 Planned: the agent's own number (a prepaid SIM in an Android SMS gateway), a privacy ceiling on what goes out by text, and household members with their own permissions. See [agent-number-approvals-vault.md](agent-number-approvals-vault.md).
 
@@ -60,7 +60,8 @@ Talk to the agent like a person: text it, send a voice note, or call it.
 Same rules as [approvals.md](approvals.md). Extra guards for phone channels:
 - Only allowed numbers can approve.
 - Anything that sends email or changes someone else's calendar is read back for a "yes" before it runs.
-- `undo` within 10 minutes reverses the last action where possible (delete the created event, recall a draft).
+- Calls read back **every** approval and decline, not only outward ones, and an email draft in full.
+- Planned: `undo` within 10 minutes reverses the last action where possible (delete the created event, recall a draft).
 
 ## Privacy
 

@@ -15,7 +15,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 push = ["pyjwt[crypto]>=2.8", "httpx[http2]>=0.27", "pywebpush>=2.0"]  # APNs, and Web Push for the PWA
-voice = ["faster-whisper>=1.0", "av<19"]  # PyAV 19 dropped an argument faster-whisper 1.2 uses
+voice = ["faster-whisper>=1.0", "av<19", "piper-tts>=1.3"]  # PyAV 19 dropped an argument faster-whisper 1.2 uses; Piper speaks replies
 
 [project.scripts]
 cos = "cos.cli:run"

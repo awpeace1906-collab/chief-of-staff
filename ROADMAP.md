@@ -18,8 +18,8 @@ The principal's own setup steps (accounts, keys, numbers) are tracked in their m
 - [ ] Capture parity check against any brief service the principal already runs; log misses
 - [x] Voice and messaging spec; deployment modes (cloud / hybrid / self-hosted)
 - [ ] Chief of Staff server v0: inbound SMS → Claude with the agent's tools → reply; approvals by text
-- [ ] Voice notes with local Whisper
-- [ ] Calls via provider real-time speech; later local speech
+- [x] Voice notes with local Whisper (by text and in Talk)
+- [x] Calls via provider speech (Telnyx TeXML); later local speech
 - [x] Digest framework: adapters registry, routing, Roundup section
 - [x] The agent's own inbox for forwarded digests
 - [ ] Confirm real sender addresses for each adapter from the first digest received
@@ -65,7 +65,7 @@ See [docs/self-contained.md](docs/self-contained.md).
 - [x] v0.5 Channels: carrier webhooks for SMS (Telnyx, VoIP.ms); approvals by text; brief by text ([docs/setup/sms.md](docs/setup/sms.md))
 - [x] Settings screen in the web app: connections (Google, Microsoft, Claude, Brain, texting, scheduler) with connect buttons, agent name, brief time and check hours, "run the check now"
 - [x] Two silos: the core holds no principal data; memory is `<agent>-memory` with a permanent agent id, and a rename moves it ([docs/memory.md](docs/memory.md))
-- [ ] v0.6 Voice notes (faster-whisper); calls via carrier speech; Piper for replies
+- [x] v0.6 Voice notes (faster-whisper); calls via carrier speech; Piper for replies ([docs/setup/voice.md](docs/setup/voice.md))
 - [x] v0.7 Brain sync (two-way, optional); export/backup (moved up into v0.4.1)
 - [ ] Cut over from the Claude Code scheduled tasks and the page to the hosted app
 
@@ -77,7 +77,7 @@ See [docs/self-contained.md](docs/self-contained.md).
 - [ ] Brain (`brain/v1` gist) as the memory store
 - [ ] Scheduler for the brief and re-plan triggers
 - [x] One-tap approvals: signed links in the brief email; Approve / Decline on iPhone (APNs) and web app (Web Push) notifications ([approvals](docs/features/approvals.md#one-tap-email-and-notifications))
-- [ ] Voice line
+- [x] Voice line (calls, v0.6)
 - [ ] iMessage through Linq as a second texting provider, if green bubbles or filtering become a problem ([docs/features/agent-number-approvals-vault.md](docs/features/agent-number-approvals-vault.md#later-imessage-through-linq))
 - [ ] Settings → Advanced → Hosting: cloud / hybrid / self-hosted, with telephony, speech, AI endpoint, storage and intake options
 - [ ] Docker image (self-hosted) and one-line installer (hybrid)
