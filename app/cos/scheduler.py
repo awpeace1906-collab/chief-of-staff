@@ -19,7 +19,7 @@ import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from . import accounts, agent, brain, brief, evening, flights, onetap, sms, store
+from . import accounts, agent, brain, brief, evening, flights, hosting, onetap, sms, store
 from .db import audit
 from .google.api import Google
 
@@ -199,6 +199,14 @@ def flight_tick(conn: sqlite3.Connection, lock: threading.Lock, http=None, clien
         return report
 
 
+def upkeep_tick(conn: sqlite3.Connection, lock: threading.Lock) -> dict | None:
+    """Nightly backup and retention (hosting.py), once a day after `hosting.backup.time`."""
+    if not hosting.upkeep_due(conn):
+        return None
+    with lock:
+        return hosting.upkeep(conn)
+
+
 def start(conn: sqlite3.Connection, lock: threading.Lock) -> threading.Event:
     stop = threading.Event()
 
@@ -208,6 +216,7 @@ def start(conn: sqlite3.Connection, lock: threading.Lock) -> threading.Event:
             evening_tick(conn, lock)
             check_tick(conn, lock)
             flight_tick(conn, lock)
+            upkeep_tick(conn, lock)
 
     threading.Thread(target=loop, name="cos-scheduler", daemon=True).start()
     return stop

@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from . import (__version__, accounts, agent, ai, brain, brief, capture, connector, db, evening, llm, location,
-               calls, onetap, people, push, schedule, scheduler, sms, speech, store, voice, webpush)
+               calls, hosting, onetap, people, push, schedule, scheduler, sms, speech, store, voice, webpush)
 from .google import oauth
 from .google.api import Google
 from .importer import export_all, import_page
@@ -140,6 +140,11 @@ def create_app(db_path: str | None = None, http: httpx.Client | None = None, cli
         if key == "ai":
             try:
                 ai.validate(value)
+            except ValueError as e:
+                raise HTTPException(422, str(e))
+        if key == "hosting":
+            try:
+                hosting.validate(value)
             except ValueError as e:
                 raise HTTPException(422, str(e))
         if key == "assistant" and isinstance(value, dict):
@@ -478,6 +483,23 @@ def create_app(db_path: str | None = None, http: httpx.Client | None = None, cli
             raise HTTPException(501, str(e))
         except Exception as e:  # say what failed instead of a bare 500
             raise HTTPException(500, f"transcription failed: {e.__class__.__name__}: {e}")
+
+    # Hosting: mode, readiness, backups and retention (Settings → Advanced → Hosting)
+
+    @app.get("/api/hosting", dependencies=api)
+    def hosting_status(c=Depends(get_conn)):
+        return {"settings": hosting.settings(c), "modes": hosting.MODES, "retentionKeys": hosting.RETENTION_KEYS,
+                "appUrl": store.get_setting(c, "appUrl") or "", "readiness": hosting.readiness(c),
+                "lastBackup": hosting.last_backup(c), "backups": len(hosting.backups(c)),
+                "upkeepError": (store.get_setting(c, "scheduler", {}) or {}).get("upkeepError")}
+
+    @app.post("/api/hosting/backup", dependencies=api)
+    def hosting_backup(c=Depends(get_conn)):
+        try:
+            path = hosting.backup(c)
+        except OSError as e:
+            raise HTTPException(500, f"backup failed: {e.__class__.__name__}: {e}")
+        return {"file": path.name, "bytes": path.stat().st_size, "backups": len(hosting.backups(c))}
 
     @app.get("/api/voice", dependencies=api)
     def voice_status():
