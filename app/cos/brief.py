@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import re
 
-from . import accountability, accounts, capture, llm, location, people, schedule, store
+from . import accountability, accounts, capture, llm, location, onetap, people, schedule, store
 from .db import audit, now
 from .google.api import Google
 
@@ -219,7 +219,8 @@ def run(conn: sqlite3.Connection, google: Google, client=None, send: bool = Fals
     sent, send_error = False, None
     if send:
         try:
-            google.send_to_owner(subject, result["markdown"])
+            links = onetap.email_section(conn, store.list_proposals(conn, ("pending",)))
+            google.send_to_owner(subject, result["markdown"] + links)
             conn.execute("UPDATE briefs SET sent = 1 WHERE id = ?", (brief_id,))
             sent = True
         except Exception as e:  # a delivery problem must not trigger a re-run of the whole brief

@@ -29,6 +29,7 @@ A starting point is in [`examples/memory/`](../examples/memory/), with a fiction
 | `timezone` | IANA zone, e.g. `America/Denver` |
 | `divisions` | `{key: {label, calendars: {name: id}, coverage?, notes?, suggest?}}`. `suggest: false` leaves a division out of Day-view suggestions (e.g. the partner's) |
 | `brief`, `approvals`, `checkCadence`, `protectedTime` | When and how the agent runs and asks |
+| `oneTap` | `{email, push, hours}`: Approve and Decline links in the brief email (`email`) and on notifications (`push`), and how many hours a link works (default 48). Needs `appUrl` ([approvals](features/approvals.md#one-tap-email-and-notifications)) |
 | `standingAgreements` | `[{who, rule}]`: imported as rules |
 | `mailRules`, `calendarRules`, `notificationRules`, `emailRules` | Imported as rules |
 | `home` | `{label, lat?, lon?, airport?}`: the fallback starting point when the phone's location isn't fresh ([location](features/location.md)) |

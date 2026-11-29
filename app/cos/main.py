@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from . import (__version__, accounts, agent, ai, brain, brief, capture, connector, db, evening, llm, location,
-               people, push, schedule, scheduler, sms, store, voice)
+               onetap, people, push, schedule, scheduler, sms, store, voice, webpush)
 from .google import oauth
 from .google.api import Google
 from .importer import export_all, import_page
@@ -356,6 +356,115 @@ def create_app(db_path: str | None = None, http: httpx.Client | None = None, cli
     @app.get("/api/push/status", dependencies=api)
     def push_status(c=Depends(get_conn)):
         return {"configured": push.configured(), "tokens": len(push.tokens(c))}
+
+    # Web Push for the installed web app
+
+    @app.get("/api/webpush/key", dependencies=api)
+    def webpush_key(c=Depends(get_conn)):
+        return {"publicKey": webpush.public_key(c), "subscriptions": len(webpush.subscriptions(c))}
+
+    @app.post("/api/webpush/subscribe", dependencies=api)
+    def webpush_subscribe(body: dict = Body(...), c=Depends(get_conn)):
+        try:
+            return {"ok": True, "subscriptions": webpush.subscribe(c, body)}
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    @app.post("/api/webpush/unsubscribe", dependencies=api)
+    def webpush_unsubscribe(body: dict = Body(...), c=Depends(get_conn)):
+        return {"ok": True, "subscriptions": webpush.unsubscribe(c, str(body.get("endpoint") or ""))}
+
+    # One-tap answers from the brief email and notifications (onetap.py). The signed link is the
+    # authorization, so no sign-in; GET only shows the proposal, and only the POST answers it.
+
+    NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex"}
+
+    def answer_page(heading: str, content: str, status: int = 200) -> HTMLResponse:
+        page = (WEB / "answer.html").read_text()
+        page = page.replace("<!--heading-->", html.escape(heading)).replace("<!--content-->", content)
+        return HTMLResponse(page, status_code=status, headers=NO_STORE)
+
+    def proposal_html(p: dict) -> str:
+        e = html.escape
+        parts = [f"<h1>{e(onetap.label(p))}</h1>"]
+        facts = "".join(f"<dt>{k}</dt><dd>{e(str(p[f]))}</dd>" for k, f in
+                        (("When", "when"), ("Where", "where"), ("Calendar", "calendar"), ("Change", "change")) if p.get(f))
+        if facts:
+            parts.append(f"<dl>{facts}</dl>")
+        if p.get("title") and p.get("summary"):
+            parts.append(f'<p class="why">{e(p["summary"])}</p>')
+        d = p.get("draft") or {}
+        if d.get("body"):
+            parts.append(f'<p class="note">To: {e(d.get("to") or "")}' + (f" · {e(d['subject'])}" if d.get("subject") else "") + "</p>")
+            parts.append(f'<pre class="draft">{e(p.get("draftBody") or d["body"])}</pre>')
+        return "".join(parts)
+
+    def answered_note(p: dict) -> str:
+        e, name = html.escape, html.escape(store.assistant_name(conn))
+        said = {"approved": f"Already approved. {name} is on it.", "done": "Already approved and done.",
+                "declined": "Already declined.",
+                "failed": f"Already approved, but {name} couldn't do it: {e(p.get('result') or 'no reason given')}"}
+        return (f'<p class="msg">{said.get(p["status"], "Already answered.")}</p>'
+                + (f'<p class="note">{e(p["result"])}</p>' if p["status"] == "done" and p.get("result") else "")
+                + '<a class="btn quiet" href="/">Open the app</a>')
+
+    def link_problem(err: Exception) -> HTMLResponse:
+        name = html.escape(store.assistant_name(conn))
+        why = ("This link has expired." if isinstance(err, onetap.Expired) else
+               "That proposal is no longer here." if isinstance(err, KeyError) else
+               "This link doesn't work. It may have been replaced by a newer one.")
+        return answer_page("link", f'<p class="msg warn">{why}</p><p class="note">Open the app to see what {name} '
+                                   f'is waiting on.</p><a class="btn quiet" href="/">Open the app</a>', 410)
+
+    def after_answer(c, pid: str) -> None:
+        """Carry out a proposal approved by link, in the background (as a text approval is)."""
+        try:
+            with run_lock:
+                agent.execute_approved(c, Google(c, http), client=client, only={pid})
+        except Exception as e:  # left approved: the next check carries it out
+            db.audit(c, "system", "onetap.followup_failed", id=pid, error=f"{e.__class__.__name__}: {e}")
+            c.commit()
+
+    @app.get("/a/{token}", response_class=HTMLResponse)
+    def onetap_show(token: str, c=Depends(get_conn)):
+        try:
+            pid, status = onetap.read(c, token)
+            p = store.get_proposal(c, pid)
+            if p is None:
+                raise KeyError(pid)
+        except (onetap.BadLink, onetap.Expired, KeyError) as e:
+            return link_problem(e)
+        if p["status"] != "pending":
+            return answer_page("already answered", proposal_html(p) + answered_note(p))
+        verb = ("Send it" if p.get("draft") else "Approve") if status == "approved" else "Decline"
+        cls = "" if status == "approved" else ' class="decline"'
+        form = (f'<form method="post" action="/a/{html.escape(token)}"><button type="submit"{cls}>{verb}</button></form>'
+                f'<p class="note">Nothing happens until you tap {verb}.</p>')
+        return answer_page(verb.lower(), proposal_html(p) + form)
+
+    @app.post("/a/{token}")
+    def onetap_answer(token: str, request: Request, via: str = "link", c=Depends(get_conn)):
+        wants_json = "application/json" in (request.headers.get("accept") or "")
+        via = via if via in {"link", "apns", "webpush"} else "link"
+        try:
+            p = onetap.answer(c, token, via=via)
+        except (onetap.BadLink, onetap.Expired, KeyError) as e:
+            if wants_json:
+                raise HTTPException(410, str(e) if not isinstance(e, KeyError) else "that proposal is no longer here")
+            return link_problem(e)
+        except ValueError as e:  # already answered
+            if wants_json:
+                raise HTTPException(409, str(e))
+            pid, _ = onetap.read(c, token)
+            p = store.get_proposal(c, pid)
+            return answer_page("already answered", proposal_html(p) + answered_note(p))
+        if p["status"] == "approved":
+            runner(lambda: after_answer(c, p["id"]))
+        if wants_json:
+            return JSONResponse({"id": p["id"], "status": p["status"]}, headers=NO_STORE)
+        name = html.escape(store.assistant_name(c))
+        msg = (f"Approved. {name} is on it; the app shows when it's done." if p["status"] == "approved" else "Declined.")
+        return answer_page(p["status"], proposal_html(p) + f'<p class="msg ok">{msg}</p><a class="btn quiet" href="/">Open the app</a>')
 
     @app.post("/api/voice/transcribe", dependencies=api)
     def voice_transcribe(audio: UploadFile = File(...)):

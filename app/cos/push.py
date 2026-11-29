@@ -1,4 +1,5 @@
-"""Silent APNs pushes that wake the iOS shell to refresh.
+"""APNs pushes to the iOS shell: silent ones that wake it to refresh, and visible proposal alerts with
+Approve and Decline buttons (onetap.py).
 
 Synchronous on purpose: `agent.check()` runs on the scheduler thread, which has no event loop.
 Configuration comes from the environment only (the key never lives in the repo or the database):
@@ -74,40 +75,54 @@ def _client():
     return httpx.Client(http2=True, timeout=10)
 
 
+def _post(token: str, payload: dict, push_type: str, priority: str, client) -> tuple[int, str]:
+    r = client.post(
+        f"https://{host()}/3/device/{token}",
+        headers={"authorization": f"bearer {_provider_token()}", "apns-topic": os.environ["APNS_BUNDLE"],
+                 "apns-push-type": push_type, "apns-priority": priority},
+        json=payload,
+    )
+    reason = ""
+    if r.status_code != 200:
+        try:
+            reason = (r.json() or {}).get("reason", "")
+        except ValueError:
+            pass
+    return r.status_code, reason
+
+
 def send_silent(token: str, client=None) -> tuple[int, str]:
     """One background push. Returns (status code, APNs reason or "")."""
     own = client is None
     client = client or _client()
     try:
-        r = client.post(
-            f"https://{host()}/3/device/{token}",
-            headers={"authorization": f"bearer {_provider_token()}", "apns-topic": os.environ["APNS_BUNDLE"],
-                     "apns-push-type": "background", "apns-priority": "5"},
-            json={"aps": {"content-available": 1}},
-        )
-        reason = ""
-        if r.status_code != 200:
-            try:
-                reason = (r.json() or {}).get("reason", "")
-            except ValueError:
-                pass
-        return r.status_code, reason
+        return _post(token, {"aps": {"content-available": 1}}, "background", "5", client)
     finally:
         if own:
             client.close()
 
 
-def notify_all(conn: sqlite3.Connection, client=None) -> dict:
-    """Wake every registered device; drop tokens Apple says are dead (410, or 400 BadDeviceToken)."""
+def alert_payload(note: dict) -> dict:
+    """A visible notification for one proposal (see onetap.notify_new). Category PROPOSAL carries Approve and
+    Decline buttons and the two signed links; PROPOSAL_OPEN (an email draft, or a summary) only opens the app."""
+    actionable = bool(note.get("approve")) and not note.get("draft")
+    aps = {"alert": {"title": note["title"], "body": note["body"]}, "sound": "default",
+           "thread-id": "proposals", "category": "PROPOSAL" if actionable else "PROPOSAL_OPEN"}
+    out = {"aps": aps, "pid": note["id"]}
+    if actionable:
+        out |= {"approve": note["approve"], "decline": note["decline"]}
+    return out
+
+
+def _each(conn: sqlite3.Connection, send, client=None) -> dict:
+    """Run `send(token, client)` for every device; drop tokens Apple says are dead (410, or 400 BadDeviceToken)."""
     have = tokens(conn)
-    if not (configured() and have):
-        return {"sent": 0, "dropped": 0}
     own = client is None
     client = client or _client()
     keep, sent, failed = [], 0, 0
     try:
         for t in have:
-            status, reason = send_silent(t, client)
+            status, reason = send(t, client)
             if status == 200:
                 sent += 1
             if status == 410 or (status == 400 and reason == "BadDeviceToken"):
@@ -121,6 +136,32 @@ def notify_all(conn: sqlite3.Connection, client=None) -> dict:
     dropped = len(have) - len(keep)
     if dropped:
         put_secret(conn, TOKENS_KEY, keep)
-    audit(conn, "system", "push.notify", sent=sent, dropped=dropped, failed=failed)
-    conn.commit()
     return {"sent": sent, "dropped": dropped, "failed": failed}
+
+
+def notify_alerts(conn: sqlite3.Connection, notes: list[dict], client=None) -> dict:
+    """Visible notifications (one per note) to every device."""
+    if not (configured() and tokens(conn) and notes):
+        return {"sent": 0, "dropped": 0, "failed": 0}
+    def send(token, c):  # every note to one device; the last answer decides whether the token is kept
+        result = (200, "")
+        for n in notes:
+            result = _post(token, alert_payload(n), "alert", "10", c)
+            if result[0] != 200:
+                break
+        return result
+
+    out = _each(conn, send, client)  # "sent" counts devices
+    audit(conn, "system", "push.alert", notes=len(notes), **out)
+    conn.commit()
+    return out
+
+
+def notify_all(conn: sqlite3.Connection, client=None) -> dict:
+    """Wake every registered device; drop tokens Apple says are dead (410, or 400 BadDeviceToken)."""
+    if not (configured() and tokens(conn)):
+        return {"sent": 0, "dropped": 0}
+    out = _each(conn, send_silent, client)
+    audit(conn, "system", "push.notify", **out)
+    conn.commit()
+    return out

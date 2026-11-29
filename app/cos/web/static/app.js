@@ -771,6 +771,43 @@
   const hourLabel = (h) => `${h % 12 || 12}:45 ${h < 12 ? "AM" : "PM"}`;
   for (const id of ["checkFirst", "checkLast"]) for (let h = 0; h < 24; h++) { const o = el("option", null, hourLabel(h)); o.value = h; $(id).append(o); }
 
+  // Notifications on this device: new proposals arrive with Approve and Decline where the browser shows buttons.
+  // The iPhone app registers itself (voice-ios.js), so this row is for browsers and the installed web app.
+  const b64ToBytes = (s) => { const b = atob((s + "=".repeat((4 - s.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, (ch) => ch.charCodeAt(0)); };
+  function notifyRow() {
+    if (window.COSNative) return conn("Notifications", "Handled by the iPhone app", true);
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window))
+      return conn("Notifications", "This browser can't. On an iPhone, add the app to the Home Screen first.", null);
+    const row = conn("Notifications", "Checking…", null);
+    const stateEl = row.querySelector(".state");
+    const show = (text, ok) => { stateEl.textContent = text; stateEl.className = "state" + (ok === true ? " ok" : ok === false ? " bad" : ""); };
+    const btn = el("button", "btn small", "Turn on"); btn.type = "button"; btn.hidden = true; row.append(btn);
+    navigator.serviceWorker.ready.then((reg) => reg.pushManager.getSubscription()).then((sub) => {
+      if (Notification.permission === "denied") show("Blocked in this browser's settings", false);
+      else if (sub) { show("On for this device", true); btn.textContent = "Turn off"; btn.hidden = false; }
+      else { show("Off on this device", null); btn.hidden = false; }
+    }).catch(() => show("Couldn't check", null));
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) {
+          await send("/api/webpush/unsubscribe", "POST", { endpoint: sub.endpoint });
+          await sub.unsubscribe(); show("Off on this device", null); btn.textContent = "Turn on";
+        } else {
+          if ((await Notification.requestPermission()) !== "granted") { show("Not allowed", false); return; }
+          const { publicKey } = await api("/api/webpush/key");
+          const made = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+          await send("/api/webpush/subscribe", "POST", made.toJSON());
+          show("On for this device", true); btn.textContent = "Turn off";
+        }
+      } catch (e) { show("Couldn't: " + e.message, false); }
+      finally { btn.disabled = false; }
+    });
+    return row;
+  }
+
   async function loadStatus() {
     let st;
     try { st = await api("/api/status"); } catch (e) { $("conns").textContent = "Couldn't load settings: " + e.message; return; }
@@ -788,6 +825,7 @@
       } } : null));
     const smsLine = conn("Texting", st.sms.configured ? `On (${st.sms.provider})` + (st.sms.briefByText ? " · brief by text" : "") : "Not set up (needs a phone number)", st.sms.configured ? true : null);
     box.append(smsLine);
+    box.append(notifyRow());
     // the go-live checklist: show the next step that isn't done yet
     api("/api/sms/readiness").then((r) => {
       const next = r.checks.find((ch) => ch.ok === false);

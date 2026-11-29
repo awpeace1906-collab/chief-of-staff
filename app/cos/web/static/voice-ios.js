@@ -78,6 +78,15 @@
     if (window.console) console.log("push registration: " + e.message);
   });
 
+  // A tap on a proposal alert itself (not its Approve or Decline button, which the app answers natively)
+  // opens Today, where the proposal is waiting.
+  try {
+    plugin("PushNotifications").addListener("pushNotificationActionPerformed", function (a) {
+      var d = (a && a.notification && a.notification.data) || {};
+      if (d.pid && location.hash !== "#today") { location.hash = "today"; location.reload(); }
+    });
+  } catch (e) { if (window.console) console.log("push actions: " + e.message); }
+
   // A mic button in the Talk tab: tap to record, tap again to stop. The words go into the message box,
   // to Ask or Send as usual. Added here, not in app.js, so the web app in a browser is unchanged.
   function addMicButton() {

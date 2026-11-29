@@ -76,7 +76,7 @@ See [docs/self-contained.md](docs/self-contained.md).
 - [ ] Per-user agent inbox and a digest adapter library principals can extend
 - [ ] Brain (`brain/v1` gist) as the memory store
 - [ ] Scheduler for the brief and re-plan triggers
-- [ ] One-tap approvals (push / email)
+- [x] One-tap approvals: signed links in the brief email; Approve / Decline on iPhone (APNs) and web app (Web Push) notifications ([approvals](docs/features/approvals.md#one-tap-email-and-notifications))
 - [ ] Voice line
 - [ ] iMessage through Linq as a second texting provider, if green bubbles or filtering become a problem ([docs/features/agent-number-approvals-vault.md](docs/features/agent-number-approvals-vault.md#later-imessage-through-linq))
 - [ ] Settings → Advanced → Hosting: cloud / hybrid / self-hosted, with telephony, speech, AI endpoint, storage and intake options
