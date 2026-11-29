@@ -113,7 +113,19 @@
   },
   "hosting": {
     "mode": "cloud",
-    "ai": "anthropic-api"
+    "ai": "anthropic-api",
+    "backup": {
+      "enabled": true,
+      "keep": 14,
+      "time": "03:15"
+    },
+    "retention": {
+      "messagesDays": null,
+      "briefsDays": null,
+      "closedItemsDays": null,
+      "proposalsDays": null,
+      "auditDays": null
+    }
   },
   "google": {
     "intakeAddress": "pat+juno@example.com",

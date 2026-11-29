@@ -44,9 +44,45 @@ fly ssh console -C "cos import --memory /data/<agent>-memory --page /data/page.j
 
 Then open `https://<name>.fly.dev`, sign in with the `COS_API_TOKEN` value, and on a phone use **Share → Add to Home Screen**. Connect Google at `/oauth/google/start` and Microsoft at `/oauth/microsoft/start`.
 
-Back up the volume with `cos export` (JSON) or Fly's volume snapshots, which are on by default.
+Back up the volume with `cos export` (JSON) or Fly's volume snapshots, which are on by default. The app also makes its own nightly copy (below).
+
+## Install on your own machine
+
+For hybrid (a machine at home) or self-hosted (an office server). It needs Docker with Compose v2 (on a Mac, Docker Desktop or OrbStack) and nothing else.
+
+```bash
+# from a checkout
+./install.sh --memory ../<agent>-memory                        # this machine only: http://127.0.0.1:8700
+./install.sh --memory ../<agent>-memory --https cos.example.com  # Caddy gets a certificate; ports 80 and 443 must reach this machine
+TUNNEL_TOKEN=... ./install.sh --memory ../<agent>-memory --tunnel # Cloudflare Tunnel: HTTPS with no open ports (hybrid)
+# add --voice to build in Whisper and Piper
+
+# or in one line, without a checkout
+curl -fsSL https://raw.githubusercontent.com/<owner>/chief-of-staff/main/install.sh \
+  | COS_REPO=https://github.com/<owner>/chief-of-staff bash -s -- --memory ~/<agent>-memory
+```
+
+The installer:
+- gets the source (this checkout, or a clone of `COS_REPO` into `~/chief-of-staff`, or `--dir`);
+- writes `app/.env` once, with a new access key (`COS_API_TOKEN`) and webhook secret, readable only by you. It never overwrites it; add `ANTHROPIC_API_KEY` and the Google and Microsoft keys there (`app/.env.example` lists them all);
+- builds and starts `app/docker-compose.yml` (Compose project `chief-of-staff`), with the `https` (Caddy) or `tunnel` (cloudflared) profile;
+- imports the agent's memory, and on the first install records the hosting mode (`self-hosted`, or `hybrid` with `--tunnel`).
+
+Run it again to update: it pulls, rebuilds and restarts, keeping `.env`, the data volume and the mode you chose in Settings. `--dry-run` prints what it would do.
+
+Without the installer: copy `app/.env.example` to `app/.env`, fill it in, then `docker compose up -d` (add `--profile https` or `--profile tunnel`) in `app/`.
+
+## Backups, retention and readiness
+
+Settings → Advanced: hosting, the `hosting` setting in memory, or `PUT /api/settings/hosting`:
+
+- **Backups:** every night after `backup.time` (default 03:15, the principal's time zone) the scheduler copies the database with SQLite's online backup, so the copy is consistent while the app runs. Copies go to `backup.dir` (default `$COS_DATA_DIR/backups`, inside the data volume), keep the newest `backup.keep` (default 14), and are readable only by the owner, since they hold sign-in tokens. **Back up now**, or `cos backup`. To keep copies off the machine, point `backup.dir` at a mounted disk or a synced folder.
+- **Retention:** days to keep conversations, briefs, finished to-dos, answered proposals and the audit log. Empty (the default) keeps everything; the least is 7 days. Only finished things are deleted: new messages, open to-dos and proposals waiting for an answer are never touched. It runs with the nightly backup, or `cos prune`.
+- **Readiness:** a checklist for the chosen mode (https address, access key, scheduler, AI key, a fresh backup; for hybrid, the tunnel address; for hybrid and self-hosted, voice on this machine as optional). In Settings, or `cos hosting` on the server.
 
 ## Advanced settings (self-hosted and hybrid)
+
+Live now: **Hosting** (mode), **Server address** (`appUrl`), **backups** and **data retention**, in Settings → Advanced: hosting (above); the **AI endpoint** per task (`ai` setting, [ai-providers](features/ai-providers.md)); **speech** on this machine ([voice](setup/voice.md)); and the **audit log**, always on. The rest of this table is planned.
 
 | Setting | Options |
 |---|---|
@@ -87,5 +123,5 @@ Things organizations will ask for, to design in from the start:
 ## Packaging
 
 - One codebase, configured by mode, never forked per mode.
-- Docker image for self-hosted; a one-line installer for hybrid on macOS and Linux.
+- Docker image (`app/Dockerfile`, extras by `COS_EXTRAS`) and Compose file for self-hosted; a one-line installer (`install.sh`) for hybrid and self-hosted on macOS and Linux.
 - The assistant name, divisions, adapters and rules are settings in every mode (see [vision.md](vision.md)).

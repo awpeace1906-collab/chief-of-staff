@@ -81,7 +81,7 @@ One process, one Docker image, one database file.
 
 - Import from the current setup on first run: the agent's memory (`cos import --memory`, which finds `<agent>-memory`), the agent's entries from Brain, and any board items.
 - Export at any time: one JSON file in `brain/v1` + `cos-board/v1` formats, so nothing is locked in.
-- Backups: nightly copy of the SQLite file to wherever the user chooses (local disk, S3-compatible bucket).
+- Backups: a nightly copy of the SQLite file into a folder the user picks (a mounted disk or synced folder for off-machine copies; [deployment](deployment.md#backups-retention-and-readiness)). An S3-compatible bucket is planned.
 
 ## Transition plan
 

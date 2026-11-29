@@ -79,8 +79,8 @@ See [docs/self-contained.md](docs/self-contained.md).
 - [x] One-tap approvals: signed links in the brief email; Approve / Decline on iPhone (APNs) and web app (Web Push) notifications ([approvals](docs/features/approvals.md#one-tap-email-and-notifications))
 - [x] Voice line (calls, v0.6)
 - [ ] iMessage through Linq as a second texting provider, if green bubbles or filtering become a problem ([docs/features/agent-number-approvals-vault.md](docs/features/agent-number-approvals-vault.md#later-imessage-through-linq))
-- [ ] Settings → Advanced → Hosting: cloud / hybrid / self-hosted, with telephony, speech, AI endpoint, storage and intake options
-- [ ] Docker image (self-hosted) and one-line installer (hybrid)
+- [x] Settings → Advanced → Hosting: cloud / hybrid / self-hosted, server address, nightly backups, data retention, readiness checklist ([deployment](docs/deployment.md#backups-retention-and-readiness)); telephony, storage and intake options still to come
+- [x] Docker image (self-hosted) and one-line installer (hybrid): `install.sh`, Compose with Caddy HTTPS or Cloudflare Tunnel ([deployment](docs/deployment.md#install-on-your-own-machine))
 - [ ] Company installs: SSO, per-user agents, audit log, retention, integration API
 
 ## Designed, not built
