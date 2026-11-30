@@ -1,0 +1,4 @@
+// Copy to Signing.local.xcconfig (git-ignored). Must match the App ID in the Apple Developer portal
+// and appId in ios-shell/capacitor.config.ts.
+PRODUCT_BUNDLE_IDENTIFIER = com.example.chiefofstaff
+DEVELOPMENT_TEAM = ABCDE12345

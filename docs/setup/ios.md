@@ -1,6 +1,6 @@
 # iPhone app (iOS shell)
 
-The iPhone app is a thin native shell, built with Capacitor 6, around the same web app the PWA runs. It lives in `ios-shell/` at the repo root as its own Node project. It adds four things the PWA can't do:
+The iPhone app is a thin native shell, built with Capacitor 8, around the same web app the PWA runs. It lives in `ios-shell/` at the repo root as its own Node project. It adds four things the PWA can't do:
 
 | Native feature | What it does | Where |
 |---|---|---|
@@ -23,7 +23,17 @@ The URL is set when you sync, from `COS_SERVER_URL` (default `http://localhost:8
 | iPhone on the same Wi-Fi as the Mac | `http://<Mac name>.local:8700` (System Settings → General → Sharing → Local hostname), or `http://<Mac's LAN IP>:8700` |
 | Hosted | `https://<your host>` (production must be HTTPS) |
 
-`ios-shell/www/index.html` is only the "Can't reach your Chief of Staff server" fallback page.
+Always include the port for the Mac (`:8700`); without it the app asks port 80 and gets nothing. The URL is baked into the build: after you change it, or when the Mac's IP address changes, sync and run the app from Xcode again. To see what an installed build points at, read `server.url` in `ios-shell/ios/App/App/capacitor.config.json`. A hosted HTTPS address avoids the local network entirely: no Local Network prompt, no Wi-Fi to share, and no `COS_SECURE_COOKIE=0`.
+
+### Moving to another server
+
+The phone only knows the URL, so moving the server (for example from a cloud host to a computer at home) is a sync and rebuild: `COS_SERVER_URL=<new address> npx cap sync ios`, then run the app from Xcode. Push and background sync follow, because `SyncEngine` falls back to the same URL. You'll sign in again on the new server, and the iPhone registers for pushes there once you're signed in. For a computer at home, give it an HTTPS address (Cloudflare Tunnel or Caddy, see the hosting docs) instead of `http://<name>.local:8700`: the phone then works away from home and the local network issues above don't apply.
+
+`ios-shell/www/index.html` is only the "Can't reach your Chief of Staff server" page (`server.errorPath`), shown when a load fails instead of a blank screen.
+
+### When the page doesn't load
+
+At launch and each time the app comes back to the foreground, `MainViewController.loadServerPageIfNeeded()` checks that the web view shows a page from the server. If not (the first load failed while the Local Network prompt was up, or the server or Wi-Fi was down), it pings `/health` from the app every 5 seconds for a minute and loads the server URL as soon as it answers. The ping is also what makes iOS show the Local Network prompt. Past that minute, switch away from the app and back to start again.
 
 Run a development server on the Mac:
 
@@ -39,7 +49,12 @@ For an iPhone on Wi-Fi, the server must listen on the network, not just the Mac 
 COS_SERVER_URL=http://<Mac name>.local:8700 npx cap sync ios
 ```
 
-The first launch asks to find devices on your local network; allow it. The app makes that request itself (`SyncEngine.pingServer()` at launch), because iOS may block the web view's own requests on the local network without ever showing the prompt, which leaves a black screen. If the screen stays black, check Settings → Privacy & Security → Local Network → Chief of Staff, and that Safari on the phone can open `http://<Mac name>.local:8700/health`. `Info.plist` has `NSAllowsLocalNetworking` so plain `http` works for `.local` names and IP addresses only; anything on the internet must be HTTPS.
+The first launch asks to find devices on your local network; allow it. The app makes that request itself (the `/health` ping above), because iOS may block the web view's own requests on the local network without ever showing the prompt. If the app stays on the "Can't reach" page:
+
+1. The phone and the Mac must be on the same Wi-Fi network. A USB cable doesn't count: the app's own requests can reach the Mac over the cable's link-local address (169.254.x.x), but the web view's can't.
+2. Safari on the phone must open the same URL plus `/health` (for example `http://<Mac name>.local:8700/health`).
+3. Settings → Privacy & Security → Local Network → Chief of Staff must be on.
+4. For the details, turn on Settings → Apps → Safari → Advanced → Web Inspector on the phone, then on the Mac open Safari → Develop → [the iPhone] → the app's page and read the Console and Network tabs. Xcode's console shows the app's own lines, starting with ⚡️. `Info.plist` has `NSAllowsLocalNetworking` so plain `http` works for `.local` names and IP addresses only; anything on the internet must be HTTPS.
 
 `COS_SECURE_COOKIE=0` is for plain-`http` development only. By default the sign-in cookie is marked Secure (HTTPS only), and the iOS WebView drops Secure cookies on `http://localhost`, so sign-in loops back to the access key page. A hosted HTTPS server keeps the default.
 
@@ -55,17 +70,27 @@ npx cap open ios                                         # opens Xcode
 ```
 
 The project is already set up:
-- The four Swift files are in the App target.
-- `Main.storyboard`'s Bridge View Controller uses `MainViewController`, which registers the Calendar and Voice plugins. Capacitor 6 doesn't register plugins compiled into the app by itself.
+- The Swift files are in the App target.
+- The app uses the UIScene lifecycle (`UIApplicationSceneManifest` in `Info.plist`). `SceneDelegate` forwards URL opens and universal links to Capacitor's `SceneDelegateProxy`, and schedules the background tasks when the app goes to the background. `Main.storyboard` is the scene's storyboard.
+- `Main.storyboard`'s Bridge View Controller uses `MainViewController`, which registers the Calendar and Voice plugins (Capacitor 8 doesn't register plugins compiled into the app by itself) and the Approve and Decline buttons on proposal alerts.
 - `Info.plist` has the calendar and microphone usage strings, `UIBackgroundModes` (`remote-notification`, `fetch`, `processing`), and `BGTaskSchedulerPermittedIdentifiers`. The task ids are `$(PRODUCT_BUNDLE_IDENTIFIER).refresh` and `.process`, so they follow the bundle id.
 
-Set the bundle id in `ios-shell/capacitor.config.ts` (`appId`) and in Xcode (App target → General → Bundle Identifier). It must match the App ID in the Apple Developer portal.
+## Signing
+
+Your bundle id and Apple team id stay out of the repo. `ios-shell/ios/App/Signing.xcconfig` (committed) has placeholders and includes `Signing.local.xcconfig` if it's there. That file is git-ignored:
+
+```bash
+cd ios-shell/ios/App
+cp Signing.local.xcconfig.example Signing.local.xcconfig   # then set both values
+```
+
+`PRODUCT_BUNDLE_IDENTIFIER` must match the App ID in the Apple Developer portal; set the same value as `appId` in `ios-shell/capacitor.config.ts`. `DEVELOPMENT_TEAM` is the 10-character Team ID (Apple Developer → Membership). If you pick a Team in Xcode's Signing & Capabilities instead, Xcode writes it into `project.pbxproj`; don't commit that line.
 
 ## In Xcode
 
 1. In the left sidebar (the Project navigator), click the blue **App** project, then the **App** target under TARGETS.
 2. Go to **Signing & Capabilities**:
-   - Choose your **Team** and check **Automatically manage signing**.
+   - **Automatically manage signing** should be checked, and the Team should already show the one from `Signing.local.xcconfig`.
    - Click **+ Capability** and add **Push Notifications**.
    - Click **+ Capability** again and add **Background Modes**. Check **Remote notifications**, **Background fetch** and **Background processing**.
 3. Check the setup:

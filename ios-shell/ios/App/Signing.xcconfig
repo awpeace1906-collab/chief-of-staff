@@ -1,0 +1,7 @@
+// Signing and bundle id for the App target. Personal values never go in the repo:
+// copy Signing.local.xcconfig.example to Signing.local.xcconfig (git-ignored) and fill it in.
+// See docs/setup/ios.md, "Signing".
+PRODUCT_BUNDLE_IDENTIFIER = com.yourdomain.chiefofstaff
+DEVELOPMENT_TEAM =
+
+#include? "Signing.local.xcconfig"

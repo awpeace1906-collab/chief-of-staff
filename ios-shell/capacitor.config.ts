@@ -11,6 +11,7 @@ const config: CapacitorConfig = {
   server: {
     url: SERVER,
     cleartext: SERVER.startsWith('http://'),  // dev only; production must be https
+    errorPath: 'index.html',                  // www/index.html when the server can't be reached
   },
   ios: { scheme: 'ChiefOfStaff', contentInset: 'always' },
 };
