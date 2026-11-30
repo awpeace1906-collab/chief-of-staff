@@ -1,7 +1,7 @@
 import Capacitor
 import UserNotifications
 
-/// Capacitor 6 doesn't auto-register plugins compiled into the app target, so register them here.
+/// Capacitor 8 doesn't auto-register plugins compiled into the app target, so register them here.
 /// Main.storyboard's Bridge View Controller uses this class (Custom Class: MainViewController, Module: App).
 class MainViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
@@ -9,6 +9,58 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(VoicePlugin())
         // Capacitor's notification router is the notification-center delegate by now; wrap it.
         ProposalActions.shared.install()
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        // Fires at launch and on every return to the foreground.
+        NotificationCenter.default.addObserver(self, selector: #selector(loadServerPageIfNeeded),
+                                               name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    // MARK: First load
+
+    private var checkingServerPage = false
+
+    /// Make sure the web view shows the server's page, not a black screen or the "Can't reach" page.
+    ///
+    /// The web view's first load can fail while the Local Network prompt is still up (iOS may block it without
+    /// ever showing the prompt), or because the server or Wi-Fi was down. Pinging `/health` from the app itself
+    /// makes iOS show the prompt. Until the page is the server's, this pings every 5 seconds for a minute and loads
+    /// the server URL as soon as it answers. It loads the URL rather than calling `reload()`, because after a
+    /// failed first navigation the web view has no URL and `reload()` does nothing.
+    @objc func loadServerPageIfNeeded() {
+        guard !checkingServerPage, let server = bridge?.config.serverURL else { return }
+        checkingServerPage = true
+        Task { @MainActor in
+            defer { checkingServerPage = false }
+            for attempt in 0..<12 {
+                if await showingServerPage(server) { return }
+                // Give a load already under way ten seconds before replacing it.
+                let stalled = !(webView?.isLoading ?? false) || attempt >= 2
+                if await SyncEngine.shared.pingServer(server), stalled {
+                    CAPLog.print("⚡️  Loading \(server.absoluteString) (first load failed or stalled)")
+                    webView?.load(URLRequest(url: server))
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+    }
+
+    /// True when the committed page is from the server's origin. `webView.url` can't tell: during a stalled load
+    /// it already shows the server URL while the screen is still blank.
+    @MainActor private func showingServerPage(_ server: URL) async -> Bool {
+        guard let webView = webView else { return true }
+        let origin = try? await webView.evaluateJavaScript("location.origin") as? String
+        return origin == Self.origin(of: server)
+    }
+
+    static func origin(of url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else { return nil }
+        let defaultPort = (scheme == "http" && url.port == 80) || (scheme == "https" && url.port == 443)
+        if let port = url.port, !defaultPort { return "\(scheme)://\(host):\(port)" }
+        return "\(scheme)://\(host)"
     }
 }
 

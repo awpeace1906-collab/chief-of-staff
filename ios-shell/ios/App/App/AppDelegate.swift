@@ -6,8 +6,6 @@ import Capacitor
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
-    var window: UIWindow?
-
     /// Background task ids: the bundle id plus a suffix. Info.plist lists the same two under
     /// BGTaskSchedulerPermittedIdentifiers as $(PRODUCT_BUNDLE_IDENTIFIER).refresh / .process.
     static var bundleId: String { Bundle.main.bundleIdentifier ?? "chiefofstaff" }
@@ -18,7 +16,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         registerBackgroundTasks()
-        reachServerFromApp()
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, _ in
             // Silent (content-available) pushes need only remote-notification registration, so register either way.
             DispatchQueue.main.async { application.registerForRemoteNotifications() }
@@ -27,29 +24,19 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return true
     }
 
-    func applicationDidEnterBackground(_ application: UIApplication) {
+    /// Called by SceneDelegate.sceneDidEnterBackground (with scenes, applicationDidEnterBackground isn't).
+    func scheduleBackgroundWork() {
         scheduleRefresh()
         scheduleProcessing()
     }
 
-    // MARK: Local network
+    // The local network prompt and the web view's first-load retry live in MainViewController.loadServerPageIfNeeded.
 
-    /// Ask iOS for local network access from the app itself (see SyncEngine.pingServer), then reload the
-    /// web view once the server answers, in case its first load was blocked while the prompt was up.
-    private func reachServerFromApp() {
-        Task {
-            for attempt in 0..<6 {
-                if await SyncEngine.shared.pingServer() {
-                    if attempt > 0 {
-                        await MainActor.run {
-                            (self.window?.rootViewController as? CAPBridgeViewController)?.webView?.reload()
-                        }
-                    }
-                    return
-                }
-                try? await Task.sleep(nanoseconds: 5_000_000_000)  // the prompt may still be on screen
-            }
-        }
+    // MARK: Scenes
+
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
     }
 
     // MARK: Background tasks
@@ -107,7 +94,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
     }
 
-    // MARK: Capacitor hooks (kept from the generated file)
+    // MARK: Capacitor hooks (kept from the generated file; with scenes, SceneDelegate gets these first)
 
     func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
         return ApplicationDelegateProxy.shared.application(app, open: url, options: options)
