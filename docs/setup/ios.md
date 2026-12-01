@@ -71,6 +71,7 @@ npx cap open ios                                         # opens Xcode
 
 The project is already set up:
 - The Swift files are in the App target.
+- The app icon (`Assets.xcassets/AppIcon.appiconset`, one 1024×1024 PNG with no transparency) is the compass, the same design as the web app's `static/icon-*.png`. The launch screen shows it small on the icon's dark background (`#16191D`), in `Splash.imageset` and `LaunchScreen.storyboard`.
 - The app uses the UIScene lifecycle (`UIApplicationSceneManifest` in `Info.plist`). `SceneDelegate` forwards URL opens and universal links to Capacitor's `SceneDelegateProxy`, and schedules the background tasks when the app goes to the background. `Main.storyboard` is the scene's storyboard.
 - `Main.storyboard`'s Bridge View Controller uses `MainViewController`, which registers the Calendar and Voice plugins (Capacitor 8 doesn't register plugins compiled into the app by itself) and the Approve and Decline buttons on proposal alerts.
 - `Info.plist` has the calendar and microphone usage strings, `UIBackgroundModes` (`remote-notification`, `fetch`, `processing`), and `BGTaskSchedulerPermittedIdentifiers`. The task ids are `$(PRODUCT_BUNDLE_IDENTIFIER).refresh` and `.process`, so they follow the bundle id.
