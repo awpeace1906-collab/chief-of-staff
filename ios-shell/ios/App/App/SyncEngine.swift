@@ -142,6 +142,7 @@ enum Keychain {
         var q = query(key)
         q[kSecValueData as String] = Data(value.utf8)
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock  // readable in the background after first unlock
-        SecItemAdd(q as CFDictionary, nil)
+        let status = SecItemAdd(q as CFDictionary, nil)
+        if status != errSecSuccess { print("⚡️  Keychain: couldn't save \(key) (OSStatus \(status))") }
     }
 }

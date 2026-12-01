@@ -4,9 +4,13 @@ import UserNotifications
 /// Capacitor 8 doesn't auto-register plugins compiled into the app target, so register them here.
 /// Main.storyboard's Bridge View Controller uses this class (Custom Class: MainViewController, Module: App).
 class MainViewController: CAPBridgeViewController {
+    private let faceIDSignIn = FaceIDSignIn()
+
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(CalendarPlugin())
         bridge?.registerPluginInstance(VoicePlugin())
+        // Before the first page loads, so its script sees the sign-in page too.
+        if let webView = webView { faceIDSignIn.install(in: self, webView: webView) }
         // Capacitor's notification router is the notification-center delegate by now; wrap it.
         ProposalActions.shared.install()
     }

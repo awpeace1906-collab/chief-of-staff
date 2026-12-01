@@ -98,13 +98,22 @@ cp Signing.local.xcconfig.example Signing.local.xcconfig   # then set both value
    - Select each new `.swift` file. In the File inspector, **Target Membership: App** should be checked.
 4. Run it in the Simulator (pick a simulator in the toolbar, then ▶) for the UI and sign-in. Then plug in your iPhone, pick it in the toolbar, and run again. The first time, trust the developer certificate on the phone under Settings → General → VPN & Device Management.
 
+## Sign in with Face ID
+
+The first time you sign in by typing the access key, the app offers to keep it in the iPhone's Keychain (**Use Face ID** or **Not now**). From then on, whenever the server shows the sign-in page (the 90-day session ran out, or you signed out), the app signs in for you after Face ID, Touch ID or the phone's passcode (`FaceIDSignIn.swift`).
+
+- After **Sign out**, it doesn't ask right away; tap **Sign in with Face ID** on the page.
+- If the key was reset on the server, the saved one fails once; the app forgets it and asks you to type the new key, then offers to save that one.
+- The key is stored once, as `cos.api.token`, which is also the token background sync uses. Saving it sets up background sync too.
+- A short script on the server's pages tells the app when the sign-in page shows and when a form is submitted. The app only listens to the server's own address.
+
 ## Background sync settings
 
 `SyncEngine` uses these:
 - The server address: `cos.api.base` in UserDefaults, falling back to the server URL the app was synced with.
 - The API token: `cos.api.token`, stored in the **Keychain**, never in UserDefaults or the WebView's localStorage.
 
-Set them once with `SyncEngine.configure(base:token:)`. For now that's from the Xcode debugger; a small native settings sheet is planned.
+Choosing **Use Face ID** at sign-in sets the token (above). Otherwise set them with `SyncEngine.configure(base:token:)` from the Xcode debugger.
 
 ## Check it on the iPhone
 
