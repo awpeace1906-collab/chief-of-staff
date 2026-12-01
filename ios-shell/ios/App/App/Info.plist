@@ -68,6 +68,8 @@
 	<string>Chief of Staff reads your calendar to plan your day and adds events you approve.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Chief of Staff uses the microphone when you dictate a note or a request.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Chief of Staff uses Face ID to sign you in with the access key saved on this iPhone.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Chief of Staff connects to your Chief of Staff server on this network.</string>
 	<key>NSAppTransportSecurity</key>
